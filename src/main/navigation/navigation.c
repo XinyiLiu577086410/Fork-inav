@@ -2174,22 +2174,27 @@ static navigationFSMEvent_t navOnEnteringState_NAV_STATE_RTH_LANDING(navigationF
 
 #ifdef USE_FW_AUTOLAND
     if (STATE(AIRPLANE)) {
-        int8_t missionIdx = -1, shIdx = -1, missionFwLandConfigStartIdx = 8, approachSettingIdx = -1;
+        int missionIdx = -1;
+        int shIdx = -1;
+        int approachSettingIdx = -1;
 #ifdef USE_MULTI_MISSION
-        missionIdx = posControl.loadedMultiMissionIndex - 1;
+        missionIdx = (int)posControl.loadedMultiMissionIndex - 1;
 #endif
 
 #ifdef USE_SAFE_HOME
         shIdx = posControl.safehomeState.index;
-        missionFwLandConfigStartIdx = MAX_SAFE_HOMES;
 #endif
         if (FLIGHT_MODE(NAV_WP_MODE) && missionIdx >= 0) {
-            approachSettingIdx = missionFwLandConfigStartIdx + missionIdx;
-        } else if (shIdx >= 0) {
+            approachSettingIdx = MAX_SAFE_HOMES + missionIdx;
+        } else if (shIdx >= 0 && shIdx < MAX_SAFE_HOMES) {
             approachSettingIdx = shIdx;
         }
 
-        if (!posControl.fwLandState.landAborted && approachSettingIdx >= 0 && (fwAutolandApproachConfig(approachSettingIdx)->landApproachHeading1 != 0 || fwAutolandApproachConfig(approachSettingIdx)->landApproachHeading2 != 0)) {
+        if (!posControl.fwLandState.landAborted &&
+            approachSettingIdx >= 0 &&
+            approachSettingIdx < MAX_FW_LAND_APPOACH_SETTINGS &&
+            (fwAutolandApproachConfig(approachSettingIdx)->landApproachHeading1 != 0 ||
+             fwAutolandApproachConfig(approachSettingIdx)->landApproachHeading2 != 0)) {
 
             if (FLIGHT_MODE(NAV_WP_MODE)) {
                 posControl.fwLandState.landPos = posControl.activeWaypoint.pos;
@@ -2199,7 +2204,7 @@ static navigationFSMEvent_t navOnEnteringState_NAV_STATE_RTH_LANDING(navigationF
                 posControl.fwLandState.landWp = false;
             }
 
-            posControl.fwLandState.approachSettingIdx = approachSettingIdx;
+            posControl.fwLandState.approachSettingIdx = (uint8_t)approachSettingIdx;
             posControl.fwLandState.landAltAgl = fwAutolandApproachConfig(posControl.fwLandState.approachSettingIdx)->isSeaLevelRef ? fwAutolandApproachConfig(posControl.fwLandState.approachSettingIdx)->landAlt - GPS_home.alt : fwAutolandApproachConfig(posControl.fwLandState.approachSettingIdx)->landAlt;
             posControl.fwLandState.landAproachAltAgl = fwAutolandApproachConfig(posControl.fwLandState.approachSettingIdx)->isSeaLevelRef ? fwAutolandApproachConfig(posControl.fwLandState.approachSettingIdx)->approachAlt - GPS_home.alt : fwAutolandApproachConfig(posControl.fwLandState.approachSettingIdx)->approachAlt;
             return NAV_FSM_EVENT_SWITCH_TO_NAV_STATE_FW_LANDING;

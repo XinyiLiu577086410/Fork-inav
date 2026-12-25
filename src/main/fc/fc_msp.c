@@ -3391,16 +3391,16 @@ static mspResult_e mspFcProcessInCommand(uint16_t cmdMSP, sbuf_t *src)
             setWaypoint(msp_wp_no, &msp_wp);
 
 #ifdef USE_FW_AUTOLAND
-            static uint8_t mmIdx = 0, fwAppraochStartIdx = 8;
-#ifdef USE_SAFE_HOME
-            fwAppraochStartIdx = MAX_SAFE_HOMES;
-#endif
+            static uint8_t mmIdx = 0;
             if (msp_wp_no == 0) {
                 mmIdx = 0;
             } else if (msp_wp.flag == NAV_WP_FLAG_LAST) {
                 mmIdx++;
             }
-            resetFwAutolandApproach(fwAppraochStartIdx + mmIdx);
+            const int approachIdx = MAX_SAFE_HOMES + mmIdx;
+            if (approachIdx < MAX_FW_LAND_APPOACH_SETTINGS) {
+                resetFwAutolandApproach((int8_t)approachIdx);
+            }
 #endif
         } else {
             return MSP_RESULT_ERROR;

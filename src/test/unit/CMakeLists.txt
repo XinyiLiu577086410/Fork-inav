@@ -38,6 +38,13 @@ set_property(SOURCE maths_unittest.cc PROPERTY depends "common/maths.c")
 set_property(SOURCE navigation_fixedwing_turn_math_unittest.cc PROPERTY depends
     "navigation/navigation_fixedwing_turn_math.c" "common/maths.c")
 
+set_property(SOURCE navigation_fw_autoland_approach_unittest.cc PROPERTY depends
+    "common/maths.c" "common/filter.c" "common/lulu.c")
+set_property(SOURCE navigation_fw_autoland_approach_unittest.cc PROPERTY extra_sources
+    "../test/unit/navigation_fw_autoland_approach_access.c")
+set_property(SOURCE navigation_fw_autoland_approach_unittest.cc PROPERTY definitions
+    USE_FW_AUTOLAND USE_MULTI_MISSION USE_SAFE_HOME)
+
 set_property(SOURCE olc_unittest.cc PROPERTY depends "common/olc.c")
 
 set_property(SOURCE rcdevice_unittest.cc PROPERTY definitions USE_RCDEVICE)
