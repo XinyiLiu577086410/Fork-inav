@@ -165,6 +165,9 @@ void failsafeReset(void)
     failsafeState.rxLinkState = FAILSAFE_RXLINK_DOWN;
     failsafeState.activeProcedure = failsafeConfig()->failsafe_procedure;
     failsafeState.controlling = false;
+#ifdef USE_GPS_FIX_ESTIMATION
+    failsafeState.wpModeGPSFixEstimationDelayedFailsafeStart = 0;
+#endif
 
     failsafeState.lastGoodRcCommand[ROLL] = 0;
     failsafeState.lastGoodRcCommand[PITCH] = 0;
@@ -376,13 +379,13 @@ static failsafeProcedure_e failsafeChooseFailsafeProcedure(void)
 }
 
 #ifdef USE_GPS_FIX_ESTIMATION
-bool checkGPSFixFailsafe(void)
+static bool checkGPSFixFailsafe(bool canActivate)
 {
     if (STATE(GPS_ESTIMATED_FIX) && (FLIGHT_MODE(NAV_WP_MODE) || isWaypointMissionRTHActive()) && (failsafeConfig()->failsafe_gps_fix_estimation_delay >= 0)) {
         if (!failsafeState.wpModeGPSFixEstimationDelayedFailsafeStart) {
             failsafeState.wpModeGPSFixEstimationDelayedFailsafeStart = millis();
-        } else if ((millis() - failsafeState.wpModeGPSFixEstimationDelayedFailsafeStart) > (MILLIS_PER_SECOND * (uint16_t)MAX(failsafeConfig()->failsafe_gps_fix_estimation_delay,7))) {
-            if ( !posControl.flags.forcedRTHActivated ) {
+        } else if (canActivate && (millis() - failsafeState.wpModeGPSFixEstimationDelayedFailsafeStart) > (MILLIS_PER_SECOND * (uint16_t)MAX(failsafeConfig()->failsafe_gps_fix_estimation_delay, 7))) {
+            if (!posControl.flags.forcedRTHActivated) {
                 failsafeSetActiveProcedure(FAILSAFE_PROCEDURE_RTH);
                 failsafeActivate(FAILSAFE_RETURN_TO_HOME);
                 activateForcedRTH();
@@ -427,7 +430,7 @@ void failsafeUpdateState(void)
                     }
 
 #ifdef USE_GPS_FIX_ESTIMATION
-                    if ( checkGPSFixFailsafe() ) {
+                    if (checkGPSFixFailsafe(!(receivingRxDataAndNotFailsafeMode && sticksAreMoving))) {
                         reprocessState = true;
                     } else
 #endif
@@ -453,6 +456,9 @@ void failsafeUpdateState(void)
                     }
                     // Throttle low period expired (= low long enough for JustDisarm)
                     failsafeState.throttleLowPeriod = 0;
+#ifdef USE_GPS_FIX_ESTIMATION
+                    failsafeState.wpModeGPSFixEstimationDelayedFailsafeStart = 0;
+#endif
                 }
                 break;
 
@@ -502,7 +508,7 @@ void failsafeUpdateState(void)
                 }
 #ifdef USE_GPS_FIX_ESTIMATION
                 else {
-                    if ( checkGPSFixFailsafe() ) {
+                    if (checkGPSFixFailsafe(!(receivingRxDataAndNotFailsafeMode && sticksAreMoving))) {
                         reprocessState = true;
                     }
                 }
@@ -615,6 +621,9 @@ void failsafeUpdateState(void)
                 // This is to prevent that JustDisarm is activated on the next iteration.
                 // Because that would have the effect of shutting down failsafe handling on intermittent connections.
                 failsafeState.throttleLowPeriod = millis() + failsafeConfig()->failsafe_throttle_low_delay * MILLIS_PER_TENTH_SECOND;
+#ifdef USE_GPS_FIX_ESTIMATION
+                failsafeState.wpModeGPSFixEstimationDelayedFailsafeStart = 0;
+#endif
                 failsafeState.phase = FAILSAFE_IDLE;
                 failsafeState.active = false;
                 failsafeState.controlling = false;
