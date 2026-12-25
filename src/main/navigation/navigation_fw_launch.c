@@ -339,7 +339,7 @@ static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_WAIT_THROTTLE(timeUs
     UNUSED(currentTimeUs);
 
     if (!throttleStickIsLow()) {
-        if (currentBatteryProfile->nav.fw.launch_idle_throttle > getThrottleIdleValue()) {
+        if (currentBatteryProfile->nav.fw.launch_idle_throttle >= getThrottleIdleValue()) {
             return FW_LAUNCH_EVENT_SUCCESS;
         }
         else {
@@ -365,12 +365,12 @@ static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_IDLE_WIGGLE_WAIT(tim
         return FW_LAUNCH_EVENT_GOTO_DETECTION;
     }
 
-    applyThrottleIdleLogic(true);
-
     if (hasIdleWakeWiggleSucceeded(currentTimeUs)) {
         idleMotorAboutToStart = false;
         return FW_LAUNCH_EVENT_SUCCESS;
     }
+
+    applyThrottleIdleLogic(true);
 
     return FW_LAUNCH_EVENT_NONE;
 }
@@ -378,15 +378,16 @@ static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_IDLE_WIGGLE_WAIT(tim
 static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_IDLE_MOTOR_DELAY(timeUs_t currentTimeUs)
 {
     if (throttleStickIsLow()) {
+        idleMotorAboutToStart = false;
         return FW_LAUNCH_EVENT_THROTTLE_LOW; // go back to FW_LAUNCH_STATE_WAIT_THROTTLE
     }
-
-    applyThrottleIdleLogic(true);
 
     if ((currentStateElapsedMs(currentTimeUs) > navConfig()->fw.launch_idle_motor_timer) || (navConfig()->fw.launch_wiggle_wake_idle > 0 && hasIdleWakeWiggleSucceeded(currentTimeUs))) {
         idleMotorAboutToStart = false;
         return FW_LAUNCH_EVENT_SUCCESS;
     }
+
+    applyThrottleIdleLogic(true);
 
     // 5 second warning motor about to start at idle, changes Beeper sound
     idleMotorAboutToStart = navConfig()->fw.launch_idle_motor_timer - currentStateElapsedMs(currentTimeUs) < 5000;
@@ -606,6 +607,7 @@ void applyFixedWingLaunchController(timeUs_t currentTimeUs)
 void resetFixedWingLaunchController(timeUs_t currentTimeUs)
 {
     forwardAccelHighTimeUs = 0;
+    idleMotorAboutToStart = false;
 
     if (navConfig()->fw.launch_manual_throttle) {
         // no detection or motor control required with manual launch throttle
@@ -628,6 +630,7 @@ uint8_t fixedWingLaunchStatus(void)
 
 void abortFixedWingLaunch(void)
 {
+    idleMotorAboutToStart = false;
     setCurrentState(FW_LAUNCH_STATE_ABORTED, 0);
     DISABLE_FLIGHT_MODE(NAV_LAUNCH_MODE);
 }
