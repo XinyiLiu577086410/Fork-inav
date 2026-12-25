@@ -22,6 +22,10 @@ set_property(SOURCE battery_ina226_unittest.cc PROPERTY depends
     "sensors/battery.c" "drivers/ina226.c" "common/filter.c" "common/lulu.c" "common/maths.c")
 set_property(SOURCE battery_ina226_unittest.cc PROPERTY definitions USE_INA226 USE_I2C USE_I2C_DEVICE_1 BATTERY_I2C_BUS=BUS_I2C1 INA226_I2C_ADDRESS=0x40 USE_HEADTRACKER USE_STATS USE_ADC)
 
+set_property(SOURCE battery_throttle_compensation_unittest.cc PROPERTY depends
+    "flight/mixer.c" "sensors/battery.c" "common/maths.c" "common/filter.c" "common/lulu.c")
+set_property(SOURCE battery_throttle_compensation_unittest.cc PROPERTY definitions USE_ADC USE_FAKE_BATT_SENSOR)
+
 set_property(SOURCE bitarray_unittest.cc PROPERTY depends "common/bitarray.c")
 
 set_property(SOURCE compass_orientation_unittest.cc PROPERTY depends

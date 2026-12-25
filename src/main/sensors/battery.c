@@ -23,6 +23,7 @@
 
 #include "platform.h"
 
+#include "build/build_config.h"
 #include "build/debug.h"
 
 #include "common/maths.h"
@@ -93,7 +94,7 @@ static bool ina226Detected = false;
 
 // Battery monitoring stuff
 static uint8_t batteryCellCount;                // cell count
-static uint16_t batteryFullVoltage;
+STATIC_UNIT_TESTED uint16_t batteryFullVoltage;
 static uint16_t batteryWarningVoltage;
 static uint16_t batteryCriticalVoltage;
 static uint32_t batteryRemainingCapacity = 0;
@@ -510,6 +511,7 @@ void batteryUpdate(timeUs_t timeDelta)
             batteryState = BATTERY_NOT_PRESENT;
             batteryConnectedTime = 0;
             batteryCellCount = 0;
+            batteryFullVoltage = 0;
             batteryWarningVoltage = 0;
             batteryCriticalVoltage = 0;
         }
@@ -639,6 +641,10 @@ uint16_t getBatterySagCompensatedVoltage(void)
 
 float calculateThrottleCompensationFactor(void)
 {
+    if (batteryState == BATTERY_NOT_PRESENT || batteryFullVoltage == 0 || sagCompensatedVBat == 0) {
+        return 1.0f;
+    }
+
     return 1.0f + ((float)batteryFullVoltage / sagCompensatedVBat - 1.0f) * batteryMetersConfig()->throttle_compensation_weight;
 }
 
