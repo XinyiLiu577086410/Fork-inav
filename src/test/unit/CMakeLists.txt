@@ -38,6 +38,14 @@ set_property(SOURCE maths_unittest.cc PROPERTY depends "common/maths.c")
 set_property(SOURCE navigation_fixedwing_turn_math_unittest.cc PROPERTY depends
     "navigation/navigation_fixedwing_turn_math.c" "common/maths.c")
 
+set_property(SOURCE navigation_scale_range_nan_unittest.cc PROPERTY depends
+    "common/maths.c" "common/filter.c" "common/lulu.c" "common/fp_pid.c" "common/calibration.c" "navigation/sqrt_controller.c")
+set_property(SOURCE navigation_scale_range_nan_unittest.cc PROPERTY extra_sources
+    "navigation/navigation_geo.c"
+    "../test/unit/navigation_scale_range_nan_access_nav.c"
+    "../test/unit/navigation_scale_range_nan_access_mc.c"
+    "../test/unit/navigation_scale_range_nan_access_est.c")
+
 set_property(SOURCE olc_unittest.cc PROPERTY depends "common/olc.c")
 
 set_property(SOURCE rcdevice_unittest.cc PROPERTY definitions USE_RCDEVICE)

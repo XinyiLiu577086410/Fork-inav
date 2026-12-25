@@ -2218,6 +2218,10 @@ static navigationFSMEvent_t navOnEnteringState_NAV_STATE_RTH_LANDING(navigationF
     // Do not allow descent velocity slower than -30cm/s so the landing detector works (limited by land_minalt_vspd).
     if (minDescentSpeedRequired) {
         descentVelLimited = navConfig()->general.land_minalt_vspd;
+    } else if (navConfig()->general.land_slowdown_maxalt <= navConfig()->general.land_slowdown_minalt) {
+        descentVelLimited = (navGetCurrentActualPositionAndVelocity()->pos.z > navConfig()->general.land_slowdown_minalt + landingElevation)
+                            ? navConfig()->general.land_maxalt_vspd
+                            : navConfig()->general.land_minalt_vspd;
     } else {
         // Ramp down descent velocity from max speed at maxAlt altitude to min speed from minAlt to 0cm.
         float descentVelScaled = scaleRangef(navGetCurrentActualPositionAndVelocity()->pos.z,

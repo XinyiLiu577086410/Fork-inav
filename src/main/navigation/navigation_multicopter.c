@@ -669,6 +669,10 @@ static void updatePositionVelocityController_MC(const float maxSpeed)
 
 static float computeNormalizedVelocity(const float value, const float maxValue)
 {
+    if (maxValue <= 0.0f) {
+        return 0.0f;
+    }
+
     return constrainf(scaleRangef(fabsf(value), 0, maxValue, 0.0f, 1.0f), 0.0f, 1.0f);
 }
 
@@ -681,6 +685,10 @@ static float computeVelocityScale(
 )
 {
     const float normalized = computeNormalizedVelocity(value, maxValue);
+
+    if (attenuationEnd <= attenuationStart) {
+        return (normalized >= attenuationStart) ? attenuationFactor : 0.0f;
+    }
 
     float scale = scaleRangef(normalized, attenuationStart, attenuationEnd, 0, attenuationFactor);
     return constrainf(scale, 0, attenuationFactor);

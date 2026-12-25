@@ -255,7 +255,7 @@ void onNewGPSData(void)
                     posEstimator.gps.vel.x = gpsSol.velNED[X];
                     posEstimator.gps.vel.y = gpsSol.velNED[Y];
                 }
-                else {
+                else if (dT > 0.0f) {
                     posEstimator.gps.vel.x = (posEstimator.gps.vel.x + (DISTANCE_BETWEEN_TWO_LONGITUDE_POINTS_AT_EQUATOR * (gpsSol.llh.lat - previousLat) / dT)) / 2.0f;
                     posEstimator.gps.vel.y = (posEstimator.gps.vel.y + (gpsScaleLonDown * DISTANCE_BETWEEN_TWO_LONGITUDE_POINTS_AT_EQUATOR * (gpsSol.llh.lon - previousLon) / dT)) / 2.0f;
                 }
@@ -263,7 +263,7 @@ void onNewGPSData(void)
                 if (gpsSol.flags.validVelD) {
                     posEstimator.gps.vel.z = -gpsSol.velNED[Z];   // NEU
                 }
-                else {
+                else if (dT > 0.0f) {
                     posEstimator.gps.vel.z = (posEstimator.gps.vel.z + (gpsSol.llh.alt - previousAlt) / dT) / 2.0f;
                 }
 
@@ -596,7 +596,11 @@ static bool estimationCalculateCorrection_Z(estimationContext_t * ctx)
         const float end_epv = residualErrorEpvLimit * 2.0f;
 
         // Calculate residual gps/baro sensor weighting based on assumed default altitude source = GPS
-        wBaro = scaleRangef(constrainf(gpsBaroResidual, start_epv, end_epv), start_epv, end_epv, 1.0f, 0.0f);
+        if (end_epv <= start_epv) {
+            wBaro = (gpsBaroResidual <= start_epv) ? 1.0f : 0.0f;
+        } else {
+            wBaro = scaleRangef(constrainf(gpsBaroResidual, start_epv, end_epv), start_epv, end_epv, 1.0f, 0.0f);
+        }
 
         if (defaultAltitudeSource == ALTITUDE_SOURCE_BARO) {    // flip residual sensor weighting if default = BARO
             wGps = wBaro;
