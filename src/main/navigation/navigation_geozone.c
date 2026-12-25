@@ -449,18 +449,16 @@ static bool isPointOnLine3(const fpVector3_t *lineStart, const fpVector3_t *line
 
 static bool calcIntersectionLinePlane(fpVector3_t* result, const fpVector3_t* lineVector, const fpVector3_t* linePoint, const fpVector3_t* planeNormal, const fpVector3_t* planePoint)
 {
-	if (vectorDotProduct(linePoint, planeNormal) == 0) {
-		return false;
-	}
-	fpVector3_t diff, p1, p4;
-	float p2 = 0, p3 = 0;
-	vectorSub(&diff, linePoint, planePoint);
-	vectorAdd(&p1, &diff, planePoint);
-	p2 = vectorDotProduct(&diff, planeNormal);
-	p3 = vectorDotProduct(lineVector, planeNormal);
-	vectorScale(&p4, lineVector, -p2 / p3);
-	vectorAdd(result, &p1, &p4);
-	return true;
+    const float p3 = vectorDotProduct(lineVector, planeNormal);
+    if (fabsf(p3) < 1e-6f) {
+        return false;
+    }
+    fpVector3_t diff, p4;
+    vectorSub(&diff, linePoint, planePoint);
+    const float p2 = vectorDotProduct(&diff, planeNormal);
+    vectorScale(&p4, lineVector, -p2 / p3);
+    vectorAdd(result, linePoint, &p4);
+    return true;
 }
 
 
@@ -519,29 +517,35 @@ static bool calcLinePolygonIntersection(fpVector3_t *intersect, const fpVector3_
 
 static bool calcLineCircleIntersection(fpVector2_t *intersection1, fpVector2_t *intersection2, const fpVector2_t *startPos, const fpVector2_t *endPos, const fpVector2_t *circleCenter, const float radius)
 {
-    // Unfortunately, we need double precision here
-	double slope = (double)((endPos->y - startPos->y) / (endPos->x - startPos->x));
-	double yIntercept = (double)startPos->y - slope * (double)startPos->x;
+    // Parametric form P(t) = startPos + t * (endPos - startPos) avoids the
+    // vertical-line (dx == 0) singularity of slope-intercept form. Double
+    // precision avoids catastrophic cancellation on large local coordinates.
+    const double dx = (double)endPos->x - (double)startPos->x;
+    const double dy = (double)endPos->y - (double)startPos->y;
+    const double a = dx * dx + dy * dy;
+    if (a == 0.0 || radius <= 0.0f) {
+        return false;
+    }
 
-	double a = (double)1.0 + sq(slope);
-	double b = (double)-2.0 * (double)circleCenter->x + (double)2.0 * slope * (yIntercept - (double)circleCenter->y);
-	double c = sq((double)circleCenter->x) + (yIntercept - (double)circleCenter->y) * (yIntercept - (double)circleCenter->y) - sq((double)radius);
+    const double fx = (double)startPos->x - (double)circleCenter->x;
+    const double fy = (double)startPos->y - (double)circleCenter->y;
+    const double halfB = fx * dx + fy * dy;
 
-	double discr = sq(b) - (double)4.0 * a * c;
-	if (discr > 0)
-	{
-        double x1 = (-b + (double)fast_fsqrtf(discr)) / ((double)2.0 * a);
-        double y1 = slope * x1 + yIntercept;
-        double x2 = (-b - (double)fast_fsqrtf(discr)) / ((double)2.0 * a);
-        double y2 = slope * x2 + yIntercept;
-        
-        intersection1->x = (float)x1;
-		intersection1->y = (float)y1;
-		intersection2->x = (float)x2;
-		intersection2->y = (float)y2;
-		return true;
-	}
-	return false;
+    // Lagrange's identity: halfB^2 - a * (fx^2 + fy^2 - r^2) = a * r^2 - (fx * dy - fy * dx)^2
+    const double cross = fx * dy - fy * dx;
+    const double discr = a * (double)radius * (double)radius - cross * cross;
+    if (discr > 0.0) {
+        const double sqrtDiscr = (double)fast_fsqrtf((float)discr);
+        const double t1 = (-halfB - sqrtDiscr) / a;
+        const double t2 = (-halfB + sqrtDiscr) / a;
+
+        intersection1->x = (float)((double)startPos->x + t1 * dx);
+        intersection1->y = (float)((double)startPos->y + t1 * dy);
+        intersection2->x = (float)((double)startPos->x + t2 * dx);
+        intersection2->y = (float)((double)startPos->y + t2 * dy);
+        return true;
+    }
+    return false;
 }
 
 static void generateOffsetPolygon(fpVector2_t* verticesNew, fpVector2_t* verticesOld, const uint8_t numVertices, const float offset)
@@ -1590,6 +1594,19 @@ static void endFenceAction(void)
     abortSendTo();
 }
 
+static int32_t subSealevelAltitudeSaturated(int32_t altitude, int32_t homeAlt)
+{
+    const int64_t adjusted = (int64_t)altitude - (int64_t)homeAlt;
+    // Keep INT32_MAX reserved as the unlimited-ceiling sentinel
+    if (adjusted >= INT32_MAX) {
+        return INT32_MAX - 1;
+    }
+    if (adjusted < INT32_MIN) {
+        return INT32_MIN;
+    }
+    return (int32_t)adjusted;
+}
+
 static void geoZoneInit(void)
 {
     activeGeoZonesCount = 0;
@@ -1607,17 +1624,12 @@ static void geoZoneInit(void)
 
             if (zone->config.maxAltitude == 0) {
                 zone->config.maxAltitude = INT32_MAX;
+            } else if (zone->config.isSealevelRef && zone->config.maxAltitude != INT32_MAX) {
+                zone->config.maxAltitude = subSealevelAltitudeSaturated(zone->config.maxAltitude, GPS_home.alt);
             }
 
-            if (zone->config.isSealevelRef) {
-
-                if (zone->config.maxAltitude != 0) {
-                    zone->config.maxAltitude -= GPS_home.alt;
-                }
-
-                if (zone->config.minAltitude != 0) {
-                    zone->config.minAltitude -= GPS_home.alt;
-                }
+            if (zone->config.isSealevelRef && zone->config.minAltitude != 0) {
+                zone->config.minAltitude = subSealevelAltitudeSaturated(zone->config.minAltitude, GPS_home.alt);
             }
 
             zone->isInfZone = zone->config.maxAltitude == INT32_MAX && zone->config.minAltitude == 0;
