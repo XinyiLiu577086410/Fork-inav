@@ -157,6 +157,11 @@ set_property(SOURCE canard_unittest.cc PROPERTY extra_includes
     "../../lib/main/Dronecan/dsdlc_generated/include")
 set_property(SOURCE canard_unittest.cc PROPERTY definitions USE_DRONECAN CANARD_ENABLE_TAO_OPTION=0 CANARD_INTERNAL=)
 
+set_property(SOURCE osd_dji_hd_unittest.cc PROPERTY depends
+    "io/osd_dji_hd.c" "common/streambuf.c" "common/printf.c" "common/string_light.c"
+    "common/bitarray.c" "common/filter.c" "common/lulu.c" "common/maths.c" "common/typeconversion.c")
+set_property(SOURCE osd_dji_hd_unittest.cc PROPERTY definitions USE_DJI_HD_OSD USE_OSD)
+
 set_property(SOURCE osd_unittest.cc PROPERTY depends "io/osd_utils.c" "io/displayport_msp_osd.c" "common/typeconversion.c")
 set_property(SOURCE osd_unittest.cc PROPERTY definitions OSD_UNIT_TEST USE_MSP_DISPLAYPORT)
 

@@ -96,7 +96,7 @@
 // changing OSD_MESSAGE_LENGTH
 #define OSD_MESSAGE_LENGTH 28
 
-#define OSD_ALTERNATING_CHOICES(ms, num_choices) ((millis() / ms) % num_choices)
+#define OSD_ALTERNATING_CHOICES(ms, num_choices) ((millis() / (ms)) % (num_choices))
 #define _CONST_STR_SIZE(s) ((sizeof(s)/sizeof(s[0]))-1) // -1 to avoid counting final '\0'
 
 // Wrap all string constants intenteded for display as messages with
@@ -1118,7 +1118,7 @@ static bool djiFormatMessages(char *buff)
     return haveMessage;
 }
 
-static void djiSerializeCraftNameOverride(sbuf_t *dst)
+STATIC_UNIT_TESTED void djiSerializeCraftNameOverride(sbuf_t *dst)
 {
     char djibuf[DJI_CRAFT_NAME_LENGTH] = "\0";
     uint16_t *osdLayoutConfig = (uint16_t*)(osdLayoutsConfig()->item_pos[0]);
@@ -1149,25 +1149,26 @@ static void djiSerializeCraftNameOverride(sbuf_t *dst)
             activeElements[activeElementsCount++] = DJI_OSD_CN_DISTANCE;
         }
 
-        switch (activeElements[OSD_ALTERNATING_CHOICES(DJI_ALTERNATING_DURATION_LONG, activeElementsCount)])
-        {
-            case DJI_OSD_CN_THROTTLE:
-                osdDJIFormatThrottlePosition(djibuf, false);
-                break;
-            case DJI_OSD_CN_THROTTLE_AUTO_THR:
-                osdDJIFormatThrottlePosition(djibuf, true);
-                break;
-            case DJI_OSD_CN_AIR_SPEED:
-                osdDJIFormatVelocityStr(djibuf);
-                break;
-            case DJI_OSD_CN_EFFICIENCY:
-                osdDJIEfficiencyMahPerKM(djibuf);
-                break;
-            case DJI_OSD_CN_DISTANCE:
-                osdDJIFormatDistanceStr(djibuf, getTotalTravelDistance());
-                break;
-            default:
-                break;
+        if (activeElementsCount > 0) {
+            switch (activeElements[OSD_ALTERNATING_CHOICES(DJI_ALTERNATING_DURATION_LONG, activeElementsCount)]) {
+                case DJI_OSD_CN_THROTTLE:
+                    osdDJIFormatThrottlePosition(djibuf, false);
+                    break;
+                case DJI_OSD_CN_THROTTLE_AUTO_THR:
+                    osdDJIFormatThrottlePosition(djibuf, true);
+                    break;
+                case DJI_OSD_CN_AIR_SPEED:
+                    osdDJIFormatVelocityStr(djibuf);
+                    break;
+                case DJI_OSD_CN_EFFICIENCY:
+                    osdDJIEfficiencyMahPerKM(djibuf);
+                    break;
+                case DJI_OSD_CN_DISTANCE:
+                    osdDJIFormatDistanceStr(djibuf, getTotalTravelDistance());
+                    break;
+                default:
+                    break;
+            }
         }
     }
 
