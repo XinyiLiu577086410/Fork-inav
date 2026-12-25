@@ -1162,10 +1162,12 @@ int32_t logicConditionGetOperandValue(logicOperandType_e type, int operand) {
  * conditionId == -1 is always evaluated as true
  */
 int32_t logicConditionGetValue(int8_t conditionId) {
-    if (conditionId >= 0) {
+    if (conditionId >= 0 && conditionId < MAX_LOGIC_CONDITIONS) {
         return logicConditionStates[conditionId].value;
-    } else {
+    } else if (conditionId < 0) {
         return true;
+    } else {
+        return 0;
     }
 }
 
