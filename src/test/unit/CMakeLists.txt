@@ -223,6 +223,10 @@ set_property(SOURCE pitotmeter_virtual_validity_unittest.cc PROPERTY definitions
 set_property(SOURCE pitotmeter_failed_hw_validity_unittest.cc PROPERTY depends "sensors/pitotmeter.c" "common/maths.c" "common/filter.c" "common/calibration.c" "common/lulu.c")
 set_property(SOURCE pitotmeter_failed_hw_validity_unittest.cc PROPERTY definitions USE_PITOT USE_PITOT_VIRTUAL USE_WIND_ESTIMATOR USE_GPS)
 
+set_property(SOURCE power_limits_unittest.cc PROPERTY depends
+    "flight/power_limits.c" "common/filter.c" "common/maths.c" "common/lulu.c")
+set_property(SOURCE power_limits_unittest.cc PROPERTY definitions USE_POWER_LIMITS USE_ADC)
+
 set_property(SOURCE servos_swap_roll_yaw_unittest.cc PROPERTY depends
     "flight/servos.c" "common/maths.c" "common/filter.c" "common/lulu.c" "programming/logic_condition.c")
 

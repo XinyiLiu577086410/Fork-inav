@@ -52,6 +52,8 @@ PG_RESET_TEMPLATE(powerLimitsConfig_t, powerLimitsConfig,
     .attnFilterCutoff = SETTING_LIMIT_ATTN_FILTER_CUTOFF_DEFAULT,   // Hz
 );
 
+static timeUs_t lastCallTimestamp = 0;
+
 static float burstCurrentReserve;               // cA.µs
 static float burstCurrentReserveMax;            // cA.µs
 static float burstCurrentReserveFalldown;       // cA.µs
@@ -75,6 +77,8 @@ static bool wasLimitingPower = false;
 void powerLimiterInit(void) {
     const float attnFilterCutoff = powerLimitsConfig()->attnFilterCutoff;
 
+    lastCallTimestamp = 0;
+
     // Only enforce burst >= continuous if burst is enabled (non-zero)
     // A value of 0 means "disabled/unlimited", not "zero amps allowed"
     if (currentBatteryProfile->powerLimits.burstCurrent > 0 &&
@@ -82,12 +86,19 @@ void powerLimiterInit(void) {
         currentBatteryProfileMutable->powerLimits.burstCurrent = currentBatteryProfile->powerLimits.continuousCurrent;
     }
 
-    activeCurrentLimit = currentBatteryProfile->powerLimits.burstCurrent;
+    const uint16_t currentBurstOverContinuous =
+        (currentBatteryProfile->powerLimits.burstCurrent > currentBatteryProfile->powerLimits.continuousCurrent)
+            ? (currentBatteryProfile->powerLimits.burstCurrent - currentBatteryProfile->powerLimits.continuousCurrent)
+            : 0;
+    burstCurrentReserve = burstCurrentReserveMax = (float)currentBurstOverContinuous * currentBatteryProfile->powerLimits.burstCurrentTime * 1e6f;
+    burstCurrentReserveFalldown = (float)currentBurstOverContinuous * currentBatteryProfile->powerLimits.burstCurrentFalldownTime * 1e6f;
+    activeCurrentLimit = (burstCurrentReserve > 0.0f
+        ? currentBatteryProfile->powerLimits.burstCurrent
+        : currentBatteryProfile->powerLimits.continuousCurrent) * 10;
 
-    uint16_t currentBurstOverContinuous = currentBatteryProfile->powerLimits.burstCurrent - currentBatteryProfile->powerLimits.continuousCurrent;
-    burstCurrentReserve = burstCurrentReserveMax = currentBurstOverContinuous * currentBatteryProfile->powerLimits.burstCurrentTime * 1e6;
-    burstCurrentReserveFalldown = currentBurstOverContinuous * currentBatteryProfile->powerLimits.burstCurrentFalldownTime * 1e6;
-
+    currentThrAttnIntegrator = 0;
+    wasLimitingCurrent = false;
+    pt1FilterReset(&currentThrAttnFilter, 0);
     pt1FilterSetCutoff(&currentThrAttnFilter, attnFilterCutoff);
     pt1FilterSetTimeConstant(&currentThrLimitingBaseFilter, LIMITING_THR_FILTER_TCONST);
 
@@ -98,27 +109,39 @@ void powerLimiterInit(void) {
         currentBatteryProfileMutable->powerLimits.burstPower = currentBatteryProfile->powerLimits.continuousPower;
     }
 
-    activePowerLimit = currentBatteryProfile->powerLimits.burstPower;
+    const uint16_t powerBurstOverContinuous =
+        (currentBatteryProfile->powerLimits.burstPower > currentBatteryProfile->powerLimits.continuousPower)
+            ? (currentBatteryProfile->powerLimits.burstPower - currentBatteryProfile->powerLimits.continuousPower)
+            : 0;
+    burstPowerReserve = burstPowerReserveMax = (float)powerBurstOverContinuous * currentBatteryProfile->powerLimits.burstPowerTime * 1e6f;
+    burstPowerReserveFalldown = (float)powerBurstOverContinuous * currentBatteryProfile->powerLimits.burstPowerFalldownTime * 1e6f;
+    activePowerLimit = (burstPowerReserve > 0.0f
+        ? currentBatteryProfile->powerLimits.burstPower
+        : currentBatteryProfile->powerLimits.continuousPower) * 10;
 
-    uint16_t powerBurstOverContinuous = currentBatteryProfile->powerLimits.burstPower - currentBatteryProfile->powerLimits.continuousPower;
-    burstPowerReserve = burstPowerReserveMax = powerBurstOverContinuous * currentBatteryProfile->powerLimits.burstPowerTime * 1e6;
-    burstPowerReserveFalldown = powerBurstOverContinuous * currentBatteryProfile->powerLimits.burstPowerFalldownTime * 1e6;
-
+    powerThrAttnIntegrator = 0;
+    wasLimitingPower = false;
+    pt1FilterReset(&powerThrAttnFilter, 0);
     pt1FilterSetCutoff(&powerThrAttnFilter, attnFilterCutoff);
     pt1FilterSetTimeConstant(&powerThrLimitingBaseFilter, LIMITING_THR_FILTER_TCONST);
 #endif
 }
 
 static uint32_t calculateActiveLimit(int32_t value, uint32_t continuousLimit, uint32_t burstLimit, float *burstReserve, float burstReserveFalldown, float burstReserveMax, timeDelta_t timeDelta) {
-    int32_t continuousDiff = value - continuousLimit * 10;
-    float spentReserveChunk = continuousDiff * timeDelta;
-    *burstReserve = constrainf(*burstReserve - spentReserveChunk, 0, burstReserveMax);
-
-    if (currentBatteryProfile->powerLimits.burstCurrentFalldownTime) {
-        return scaleRangef(MIN(*burstReserve, burstReserveFalldown), 0, burstReserveFalldown, continuousLimit, burstLimit) * 10;
+    if (burstLimit <= continuousLimit || burstReserveMax <= 0.0f) {
+        *burstReserve = 0.0f;
+        return continuousLimit * 10;
     }
 
-    return (*burstReserve ? burstLimit : continuousLimit) * 10;
+    int32_t continuousDiff = value - (int32_t)(continuousLimit * 10);
+    float spentReserveChunk = (float)continuousDiff * timeDelta;
+    *burstReserve = constrainf(*burstReserve - spentReserveChunk, 0.0f, burstReserveMax);
+
+    if (burstReserveFalldown > 0.0f) {
+        return scaleRangef(MIN(*burstReserve, burstReserveFalldown), 0.0f, burstReserveFalldown, continuousLimit, burstLimit) * 10;
+    }
+
+    return (*burstReserve > 0.0f ? burstLimit : continuousLimit) * 10;
 }
 
 void currentLimiterUpdate(timeDelta_t timeDelta) {
@@ -149,7 +172,6 @@ void powerLimiterApply(int16_t *throttleCommand) {
     }
 #endif
 
-    static timeUs_t lastCallTimestamp = 0;
     timeUs_t currentTimeUs = micros();
     timeDelta_t callTimeDelta = cmpTimeUs(currentTimeUs, lastCallTimestamp);
 
@@ -166,25 +188,32 @@ void powerLimiterApply(int16_t *throttleCommand) {
 #endif
 
     // Current limiting
-    int32_t overCurrent = current - activeCurrentLimit;
+    if (activeCurrentLimit) {
+        int32_t overCurrent = current - activeCurrentLimit;
 
-    if (lastCallTimestamp) {
-        currentThrAttnIntegrator = constrainf(currentThrAttnIntegrator + overCurrent * powerLimitsConfig()->piI * callTimeDelta * 2e-7f, 0, PWM_RANGE_MAX - PWM_RANGE_MIN);
-    }
-
-    float currentThrAttnProportional = MAX(0, overCurrent) * powerLimitsConfig()->piP * 1e-3f;
-
-    uint16_t currentThrAttn = lrintf(pt1FilterApply3(&currentThrAttnFilter, currentThrAttnProportional + currentThrAttnIntegrator, US2S(callTimeDelta)));
-    throttleBase = wasLimitingCurrent ? lrintf(pt1FilterApply3(&currentThrLimitingBaseFilter, *throttleCommand, US2S(callTimeDelta))) : *throttleCommand;
-    uint16_t currentThrAttned = MAX(PWM_RANGE_MIN, (int16_t)throttleBase - currentThrAttn);
-
-    if (activeCurrentLimit && currentThrAttned < *throttleCommand) {
-        if (!wasLimitingCurrent && getAmperage() >= activeCurrentLimit) {
-            pt1FilterReset(&currentThrLimitingBaseFilter, *throttleCommand);
-            wasLimitingCurrent = true;
+        if (lastCallTimestamp) {
+            currentThrAttnIntegrator = constrainf(currentThrAttnIntegrator + (float)overCurrent * powerLimitsConfig()->piI * callTimeDelta * 2e-7f, 0, PWM_RANGE_MAX - PWM_RANGE_MIN);
         }
 
-        currentThrottleCommand = currentThrAttned;
+        float currentThrAttnProportional = (float)MAX(0, overCurrent) * powerLimitsConfig()->piP * 1e-3f;
+
+        uint16_t currentThrAttn = lrintf(pt1FilterApply3(&currentThrAttnFilter, currentThrAttnProportional + currentThrAttnIntegrator, US2S(callTimeDelta)));
+        throttleBase = wasLimitingCurrent ? lrintf(pt1FilterApply3(&currentThrLimitingBaseFilter, *throttleCommand, US2S(callTimeDelta))) : *throttleCommand;
+        uint16_t currentThrAttned = MAX(PWM_RANGE_MIN, (int16_t)throttleBase - currentThrAttn);
+
+        if (currentThrAttned < *throttleCommand) {
+            if (!wasLimitingCurrent && getAmperage() >= activeCurrentLimit) {
+                pt1FilterReset(&currentThrLimitingBaseFilter, *throttleCommand);
+                wasLimitingCurrent = true;
+            }
+
+            currentThrottleCommand = currentThrAttned;
+        } else {
+            wasLimitingCurrent = false;
+            pt1FilterReset(&currentThrAttnFilter, 0);
+
+            currentThrottleCommand = *throttleCommand;
+        }
     } else {
         wasLimitingCurrent = false;
         pt1FilterReset(&currentThrAttnFilter, 0);
@@ -194,25 +223,32 @@ void powerLimiterApply(int16_t *throttleCommand) {
 
 #ifdef USE_ADC
     // Power limiting
-    int32_t overPower = power - activePowerLimit;
+    if (activePowerLimit && voltage > 0) {
+        int32_t overPower = power - activePowerLimit;
 
-    if (lastCallTimestamp) {
-        powerThrAttnIntegrator = constrainf(powerThrAttnIntegrator + overPower * powerLimitsConfig()->piI * callTimeDelta / voltage * 2e-5f, 0, PWM_RANGE_MAX - PWM_RANGE_MIN);
-    }
-
-    float powerThrAttnProportional = MAX(0, overPower) * powerLimitsConfig()->piP / voltage * 1e-1f;
-
-    uint16_t powerThrAttn = lrintf(pt1FilterApply3(&powerThrAttnFilter, powerThrAttnProportional + powerThrAttnIntegrator, US2S(callTimeDelta)));
-    throttleBase = wasLimitingPower ? lrintf(pt1FilterApply3(&powerThrLimitingBaseFilter, *throttleCommand, US2S(callTimeDelta))) : *throttleCommand;
-    uint16_t powerThrAttned = MAX(PWM_RANGE_MIN, (int16_t)throttleBase - powerThrAttn);
-
-    if (activePowerLimit && powerThrAttned < *throttleCommand) {
-        if (!wasLimitingPower && getPower() >= activePowerLimit) {
-            pt1FilterReset(&powerThrLimitingBaseFilter, *throttleCommand);
-            wasLimitingPower = true;
+        if (lastCallTimestamp) {
+            powerThrAttnIntegrator = constrainf(powerThrAttnIntegrator + (float)overPower * powerLimitsConfig()->piI * callTimeDelta / voltage * 2e-5f, 0, PWM_RANGE_MAX - PWM_RANGE_MIN);
         }
 
-        powerThrottleCommand = powerThrAttned;
+        float powerThrAttnProportional = (float)MAX(0, overPower) * powerLimitsConfig()->piP / voltage * 1e-1f;
+
+        uint16_t powerThrAttn = lrintf(pt1FilterApply3(&powerThrAttnFilter, powerThrAttnProportional + powerThrAttnIntegrator, US2S(callTimeDelta)));
+        throttleBase = wasLimitingPower ? lrintf(pt1FilterApply3(&powerThrLimitingBaseFilter, *throttleCommand, US2S(callTimeDelta))) : *throttleCommand;
+        uint16_t powerThrAttned = MAX(PWM_RANGE_MIN, (int16_t)throttleBase - powerThrAttn);
+
+        if (powerThrAttned < *throttleCommand) {
+            if (!wasLimitingPower && getPower() >= activePowerLimit) {
+                pt1FilterReset(&powerThrLimitingBaseFilter, *throttleCommand);
+                wasLimitingPower = true;
+            }
+
+            powerThrottleCommand = powerThrAttned;
+        } else {
+            wasLimitingPower = false;
+            pt1FilterReset(&powerThrAttnFilter, 0);
+
+            powerThrottleCommand = *throttleCommand;
+        }
     } else {
         wasLimitingPower = false;
         pt1FilterReset(&powerThrAttnFilter, 0);
@@ -246,14 +282,29 @@ bool powerLimiterIsLimitingPower(void) {
 }
 #endif
 
+static float calculateRemainingBurstTime(uint16_t continuousLimit, uint16_t burstLimit, float burstReserve) {
+    if (burstLimit <= continuousLimit) {
+        return 0.0f;
+    }
+
+    const uint16_t burstOverContinuous = burstLimit - continuousLimit;
+    return burstReserve / burstOverContinuous / 1e7f;
+}
+
 // returns seconds
 float powerLimiterGetRemainingBurstTime(void) {
-    uint16_t currentBurstOverContinuous = currentBatteryProfile->powerLimits.burstCurrent - currentBatteryProfile->powerLimits.continuousCurrent;
-    float remainingCurrentBurstTime = burstCurrentReserve / currentBurstOverContinuous / 1e7f;
+    float remainingCurrentBurstTime = calculateRemainingBurstTime(
+        currentBatteryProfile->powerLimits.continuousCurrent,
+        currentBatteryProfile->powerLimits.burstCurrent,
+        burstCurrentReserve
+    );
 
 #ifdef USE_ADC
-    uint16_t powerBurstOverContinuous = currentBatteryProfile->powerLimits.burstPower - currentBatteryProfile->powerLimits.continuousPower;
-    float remainingPowerBurstTime = burstPowerReserve / powerBurstOverContinuous / 1e7f;
+    float remainingPowerBurstTime = calculateRemainingBurstTime(
+        currentBatteryProfile->powerLimits.continuousPower,
+        currentBatteryProfile->powerLimits.burstPower,
+        burstPowerReserve
+    );
 
     if (!currentBatteryProfile->powerLimits.continuousCurrent) {
         return remainingPowerBurstTime;
