@@ -216,7 +216,11 @@ static void updateAltitudeThrottleController_MC(timeDelta_t deltaMicros)
 bool adjustMulticopterAltitudeFromRCInput(void)
 {
     if (posControl.flags.isTerrainFollowEnabled) {
-        const int16_t altTarget = scaleRange(rcCommand[THROTTLE], getThrottleIdleValue(), getMaxThrottle(), 0, navConfig()->general.max_terrain_follow_altitude);
+        const int16_t throttleIdle = getThrottleIdleValue();
+        const int16_t maxThrottle = getMaxThrottle();
+        const int16_t altTarget = (maxThrottle > throttleIdle)
+            ? scaleRange(rcCommand[THROTTLE], throttleIdle, maxThrottle, 0, navConfig()->general.max_terrain_follow_altitude)
+            : 0;
 
         // In terrain follow mode we apply different logic for terrain control
         if (posControl.flags.estAglStatus == EST_TRUSTED && altTarget > 10) {
@@ -228,9 +232,12 @@ bool adjustMulticopterAltitudeFromRCInput(void)
 
             // Increase descent rate when throttle stick below mid from min rate of 0.5m/s up to max 2 m/s
             if (posControl.flags.estAglStatus != EST_TRUSTED) {
-                const int16_t throttleIdle = getThrottleIdleValue();
                 const int16_t throttleMid = rcLookupThrottleMid();
-                climbRate = scaleRange(constrain(rcCommand[THROTTLE], throttleIdle, throttleMid), throttleIdle, throttleMid, -200, -50);
+                if (throttleMid > throttleIdle) {
+                    climbRate = scaleRange(constrain(rcCommand[THROTTLE], throttleIdle, throttleMid), throttleIdle, throttleMid, -200, -50);
+                } else {
+                    climbRate = (rcCommand[THROTTLE] <= throttleIdle) ? -200 : -50;
+                }
             }
 
             updateClimbRateToAltitudeController(climbRate, 0, ROC_TO_ALT_CONSTANT);
@@ -250,7 +257,9 @@ bool adjustMulticopterAltitudeFromRCInput(void)
             int16_t controlRange = -deadband;
             controlRange += rcThrottleAdjustment > 0 ? getMaxThrottle() - altHoldThrottleRCZero : altHoldThrottleRCZero - getThrottleIdleValue();
 
-            const int16_t rcClimbRate = rcThrottleAdjustment * navConfig()->mc.max_manual_climb_rate / controlRange;
+            const int16_t rcClimbRate = (controlRange > 0)
+                ? (rcThrottleAdjustment * navConfig()->mc.max_manual_climb_rate / controlRange)
+                : ((rcThrottleAdjustment > 0) ? navConfig()->mc.max_manual_climb_rate : -navConfig()->mc.max_manual_climb_rate);
             updateClimbRateToAltitudeController(rcClimbRate, 0, ROC_TO_ALT_CONSTANT);
 
             return true;

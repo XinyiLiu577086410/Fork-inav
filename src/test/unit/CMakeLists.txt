@@ -38,6 +38,11 @@ set_property(SOURCE maths_unittest.cc PROPERTY depends "common/maths.c")
 set_property(SOURCE navigation_fixedwing_turn_math_unittest.cc PROPERTY depends
     "navigation/navigation_fixedwing_turn_math.c" "common/maths.c")
 
+set_property(SOURCE navigation_mc_surface_throttle_unittest.cc PROPERTY depends
+    "fc/rc_curves.c" "common/maths.c" "common/filter.c" "common/lulu.c" "common/fp_pid.c" "navigation/sqrt_controller.c")
+set_property(SOURCE navigation_mc_surface_throttle_unittest.cc PROPERTY extra_sources
+    "navigation/navigation_multicopter.c")
+
 set_property(SOURCE olc_unittest.cc PROPERTY depends "common/olc.c")
 
 set_property(SOURCE rcdevice_unittest.cc PROPERTY definitions USE_RCDEVICE)
