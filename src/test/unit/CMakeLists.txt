@@ -186,6 +186,9 @@ set_property(SOURCE pid_fw_iterm_lock_fade_unittest.cc PROPERTY depends
 set_property(SOURCE pid_fw_iterm_lock_fade_unittest.cc PROPERTY extra_sources
     "../test/unit/pid_fw_iterm_lock_fade_access.c")
 
+set_property(SOURCE pid_horizon_rate_magnitude_unittest.cc PROPERTY depends
+    "flight/pid.c" "common/maths.c" "common/filter.c" "common/lulu.c")
+
 set_property(SOURCE mixer_transition_logic_unittest.cc PROPERTY definitions USE_AUTO_TRANSITION)
 set_property(SOURCE mixer_transition_policy_unittest.cc PROPERTY definitions USE_AUTO_TRANSITION)
 set_property(SOURCE mixer_transition_scenarios_unittest.cc PROPERTY definitions USE_AUTO_TRANSITION)

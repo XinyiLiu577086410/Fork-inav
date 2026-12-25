@@ -1462,7 +1462,7 @@ void updatePIDCoefficients(void)
     pidGainsUpdateRequired = false;
 }
 
-static float calcHorizonRateMagnitude(void)
+STATIC_UNIT_TESTED float calcHorizonRateMagnitude(void)
 {
     // Figure out the raw stick positions
     const int32_t stickPosAil = ABS(getRcStickDeflection(FD_ROLL));
@@ -1470,17 +1470,16 @@ static float calcHorizonRateMagnitude(void)
     const float mostDeflectedStickPos = constrain(MAX(stickPosAil, stickPosEle), 0, 500) / 500.0f;
     const float modeTransitionStickPos = constrain(pidBank()->pid[PID_LEVEL].D, 0, 100) / 100.0f;
 
-    float horizonRateMagnitude;
+    if (modeTransitionStickPos <= 0.0f) {
+        return 1.0f;
+    }
 
     // Calculate transition point according to stick deflection
     if (mostDeflectedStickPos <= modeTransitionStickPos) {
-        horizonRateMagnitude = mostDeflectedStickPos / modeTransitionStickPos;
-    }
-    else {
-        horizonRateMagnitude = 1.0f;
+        return mostDeflectedStickPos / modeTransitionStickPos;
     }
 
-    return horizonRateMagnitude;
+    return 1.0f;
 }
 
 /* ANGLE freefloat deadband (degs).Angle error only starts to increase if atttiude outside deadband. */
