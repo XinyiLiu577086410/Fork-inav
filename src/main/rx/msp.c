@@ -17,6 +17,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "platform.h"
 
@@ -24,10 +25,21 @@
 
 #include "build/build_config.h"
 
+#include "common/streambuf.h"
+#include "common/string_light.h"
 #include "common/utils.h"
 
 #include "rx/rx.h"
 #include "rx/msp.h"
+
+typedef struct PACKED {
+    uint8_t  sublinkID;
+    uint16_t uplinkTXPower;
+    uint16_t downlinkTXPower;
+    uint8_t  band[4];
+    uint8_t  mode[6];
+} mspSetMspRcInfo_t;
+STATIC_ASSERT(sizeof(mspSetMspRcInfo_t) == 15, mspSetMspRcInfo_t_size);
 
 static uint16_t mspFrame[MAX_SUPPORTED_RC_CHANNEL_COUNT];
 static bool rxMspFrameDone = false;
@@ -79,5 +91,28 @@ void rxMspInit(const rxConfig_t *rxConfig, rxRuntimeConfig_t *rxRuntimeConfig)
     rxRuntimeConfig->rxSignalTimeout = DELAY_5_HZ;
     rxRuntimeConfig->rcReadRawFn = rxMspReadRawRC;
     rxRuntimeConfig->rcFrameStatusFn = rxMspFrameStatus;
+}
+
+bool rxMspProcessRcInfo(sbuf_t *src)
+{
+    mspSetMspRcInfo_t pkt;
+    if (!sbufReadDataSafe(src, &pkt, sizeof(pkt))) {
+        return false;
+    }
+
+    if (pkt.sublinkID == 0) {
+        rxLinkStatistics.uplinkTXPower = pkt.uplinkTXPower;
+        rxLinkStatistics.downlinkTXPower = pkt.downlinkTXPower;
+
+        memcpy(rxLinkStatistics.band, pkt.band, sizeof(rxLinkStatistics.band) - 1);
+        rxLinkStatistics.band[sizeof(rxLinkStatistics.band) - 1] = '\0';
+        sl_toupperptr(rxLinkStatistics.band);
+
+        memcpy(rxLinkStatistics.mode, pkt.mode, sizeof(rxLinkStatistics.mode) - 1);
+        rxLinkStatistics.mode[sizeof(rxLinkStatistics.mode) - 1] = '\0';
+        sl_toupperptr(rxLinkStatistics.mode);
+    }
+
+    return true;
 }
 #endif

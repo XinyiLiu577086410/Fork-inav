@@ -2212,15 +2212,6 @@ typedef struct PACKED {
 } mspSetRateProfile_t;
 STATIC_ASSERT(sizeof(mspSetRateProfile_t) == 15, mspSetRateProfile_t_size);
 
-typedef struct PACKED {
-    uint8_t  sublinkID;
-    uint16_t uplinkTXPower;
-    uint16_t downlinkTXPower;
-    uint8_t  band[4];
-    uint8_t  mode[6];
-} mspSetMspRcInfo_t;
-STATIC_ASSERT(sizeof(mspSetMspRcInfo_t) == 15, mspSetMspRcInfo_t_size);
-
 static mspResult_e mspFcProcessInCommand(uint16_t cmdMSP, sbuf_t *src)
 {
     uint8_t tmp_u8;
@@ -3518,29 +3509,8 @@ static mspResult_e mspFcProcessInCommand(uint16_t cmdMSP, sbuf_t *src)
         }
         break;
 
-    case MSP2_COMMON_SET_MSP_RC_INFO: {
-            if (dataSize >= sizeof(mspSetMspRcInfo_t)) {
-                mspSetMspRcInfo_t pkt;
-                if (!sbufReadDataSafe(src, &pkt, sizeof(pkt))) {
-                    return MSP_RESULT_ERROR;
-                }
-
-                if (pkt.sublinkID == 0) {
-                    rxLinkStatistics.uplinkTXPower = pkt.uplinkTXPower;
-                    rxLinkStatistics.downlinkTXPower = pkt.downlinkTXPower;
-
-                    memcpy(rxLinkStatistics.band, pkt.band, sizeof(rxLinkStatistics.band));
-                    sl_toupperptr(rxLinkStatistics.band);
-
-                    memcpy(rxLinkStatistics.mode, pkt.mode, sizeof(rxLinkStatistics.mode));
-                    sl_toupperptr(rxLinkStatistics.mode);
-                }
-
-                return MSP_RESULT_NO_REPLY;
-            } else
-                return MSP_RESULT_ERROR;
-        }
-        break;
+    case MSP2_COMMON_SET_MSP_RC_INFO:
+        return rxMspProcessRcInfo(src) ? MSP_RESULT_NO_REPLY : MSP_RESULT_ERROR;
 #endif
 
     case MSP_SET_FAILSAFE_CONFIG:

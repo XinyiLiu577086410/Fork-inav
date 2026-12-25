@@ -45,6 +45,10 @@ set_property(SOURCE rcdevice_unittest.cc PROPERTY depends
     "common/bitarray.c" "common/crc.c" "io/rcdevice.c" "io/rcdevice_cam.c"
     "fc/rc_modes.c" "common/maths.c")
 
+set_property(SOURCE rx_msp_rc_info_unittest.cc PROPERTY depends
+    "rx/msp.c" "common/streambuf.c" "common/string_light.c")
+set_property(SOURCE rx_msp_rc_info_unittest.cc PROPERTY definitions USE_RX_MSP)
+
 set_property(SOURCE sensor_gyro_unittest.cc PROPERTY depends
     "build/debug.c" "common/maths.c" "common/calibration.c" "common/filter.c"
     "drivers/accgyro/accgyro_fake.c" "sensors/gyro.c" "sensors/boardalignment.c")
