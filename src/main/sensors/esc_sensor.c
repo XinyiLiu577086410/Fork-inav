@@ -115,7 +115,7 @@ static void escSensorIncreaseDataAge(void)
     }
 }
 
-static bool escSensorDecodeFrame(void)
+static escSensorFrameStatus_t escSensorDecodeFrame(void)
 {
     // Receive bytes
     while (serialRxBytesWaiting(escSensorPort) > 0) {
