@@ -3006,6 +3006,82 @@ static bool isGeoWaypointAction(const navWaypointActions_e action)
            action == NAV_WP_ACTION_LAND;
 }
 
+static bool resolveJumpTargetIndex(int16_t relativeTargetIndex, int8_t *targetWpIndex)
+{
+    int16_t resolvedIndex;
+    if (!targetWpIndex ||
+        posControl.waypointCount <= 0 ||
+        !navMissionRelativeWaypointIndexToAbsolute(
+            relativeTargetIndex,
+            posControl.startWpIndex,
+            (uint16_t)posControl.waypointCount,
+            NAV_MAX_WAYPOINTS,
+            &resolvedIndex)) {
+        return false;
+    }
+
+    if (resolvedIndex > INT8_MAX ||
+        !isGeoWaypointAction((navWaypointActions_e)posControl.waypointList[resolvedIndex].action)) {
+        return false;
+    }
+
+    *targetWpIndex = (int8_t)resolvedIndex;
+    return true;
+}
+
+static bool isMissionJumpRangeValid(int startIdx, int count)
+{
+    if (startIdx < 0 || count <= 0 || startIdx + count > NAV_MAX_WAYPOINTS) {
+        return false;
+    }
+
+    for (int wp = startIdx; wp < startIdx + count; wp++) {
+        if (posControl.waypointList[wp].action == NAV_WP_ACTION_JUMP) {
+            const int relativeWp = wp - startIdx;
+            const int16_t p1 = posControl.waypointList[wp].p1;
+            const int16_t p2 = posControl.waypointList[wp].p2;
+
+            if (wp == startIdx ||
+                p1 < 0 ||
+                p1 >= count ||
+                (p1 > (relativeWp - 2) && p1 < (relativeWp + 2)) ||
+                p2 < -1) {
+                return false;
+            }
+
+            const int target = startIdx + p1;
+            if (target < startIdx || target >= startIdx + count || target >= NAV_MAX_WAYPOINTS) {
+                return false;
+            }
+
+            if (!isGeoWaypointAction((navWaypointActions_e)posControl.waypointList[target].action)) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+static bool areAllUploadedMissionsJumpValid(int totalWpCount)
+{
+    if (totalWpCount <= 0 || totalWpCount > NAV_MAX_WAYPOINTS) {
+        return false;
+    }
+
+    int segmentStart = 0;
+    for (int i = 0; i < totalWpCount; i++) {
+        if (posControl.waypointList[i].flag == NAV_WP_FLAG_LAST) {
+            if (!isMissionJumpRangeValid(segmentStart, i - segmentStart + 1)) {
+                return false;
+            }
+            segmentStart = i + 1;
+        }
+    }
+
+    return segmentStart == totalWpCount;
+}
+
 static bool isActiveWaypointFirstGeoWaypoint(void)
 {
     for (int8_t waypointIndex = posControl.startWpIndex; waypointIndex <= posControl.activeWaypointIndex; waypointIndex++) {
@@ -3021,6 +3097,14 @@ static navigationFSMEvent_t navOnEnteringState_NAV_STATE_WAYPOINT_PRE_ACTION(nav
 {
     /* A helper function to do waypoint-specific action */
     UNUSED(previousState);
+
+    if (posControl.startWpIndex < 0 ||
+        posControl.waypointCount <= 0 ||
+        posControl.activeWaypointIndex < posControl.startWpIndex ||
+        posControl.activeWaypointIndex >= posControl.startWpIndex + posControl.waypointCount ||
+        posControl.activeWaypointIndex >= NAV_MAX_WAYPOINTS) {
+        return NAV_FSM_EVENT_SWITCH_TO_WAYPOINT_FINISHED;
+    }
 
     switch ((navWaypointActions_e)posControl.waypointList[posControl.activeWaypointIndex].action) {
         case NAV_WP_ACTION_HOLD_TIME:
@@ -3060,20 +3144,27 @@ static navigationFSMEvent_t navOnEnteringState_NAV_STATE_WAYPOINT_PRE_ACTION(nav
             return NAV_FSM_EVENT_SUCCESS;       // will switch to NAV_STATE_WAYPOINT_IN_PROGRESS
         }
 
-        case NAV_WP_ACTION_JUMP:
+        case NAV_WP_ACTION_JUMP: {
             // We use p3 as the volatile jump counter (p2 is the static value)
-            if (posControl.waypointList[posControl.activeWaypointIndex].p3 != -1) {
-                if (posControl.waypointList[posControl.activeWaypointIndex].p3 == 0) {
-                    resetJumpCounter();
-                    return nextForNonGeoStates();
-                }
-                else
-                {
-                    posControl.waypointList[posControl.activeWaypointIndex].p3--;
-                }
+            if (posControl.waypointList[posControl.activeWaypointIndex].p3 == 0) {
+                resetJumpCounter();
+                return nextForNonGeoStates();
             }
-            posControl.activeWaypointIndex = posControl.waypointList[posControl.activeWaypointIndex].p1 + posControl.startWpIndex;
+
+            int8_t targetWpIndex;
+            if (!resolveJumpTargetIndex(posControl.waypointList[posControl.activeWaypointIndex].p1, &targetWpIndex)) {
+                return NAV_FSM_EVENT_SWITCH_TO_WAYPOINT_FINISHED;
+            }
+
+            if (posControl.waypointList[posControl.activeWaypointIndex].p3 > 0) {
+                posControl.waypointList[posControl.activeWaypointIndex].p3--;
+            } else if (posControl.waypointList[posControl.activeWaypointIndex].p3 != -1) {
+                return NAV_FSM_EVENT_SWITCH_TO_WAYPOINT_FINISHED;
+            }
+
+            posControl.activeWaypointIndex = targetWpIndex;
             return NAV_FSM_EVENT_NONE; // re-process the state passing to the next WP
+        }
 
         case NAV_WP_ACTION_SET_POI:
             if (STATE(MULTIROTOR)) {
@@ -3098,9 +3189,10 @@ static navigationFSMEvent_t navOnEnteringState_NAV_STATE_WAYPOINT_PRE_ACTION(nav
         case NAV_WP_ACTION_RTH:
             posControl.wpMissionRestart = true;
             return NAV_FSM_EVENT_SWITCH_TO_RTH;
-    };
 
-    UNREACHABLE();
+        default:
+            return NAV_FSM_EVENT_SWITCH_TO_WAYPOINT_FINISHED;
+    }
 }
 
 static navigationFSMEvent_t navOnEnteringState_NAV_STATE_WAYPOINT_IN_PROGRESS(navigationFSMState_t previousState)
@@ -4480,24 +4572,43 @@ bool navCalculatePathToDestination(navDestinationPath_t *result, const fpVector3
 static bool getLocalPosNextWaypoint(fpVector3_t * nextWpPos)
 {
     // Only for WP Mode not Trackback. Ignore non geo waypoints except RTH and JUMP.
-    if (navGetStateFlags(posControl.navState) & NAV_AUTO_WP && !isLastMissionWaypoint()) {
-        navWaypointActions_e nextWpAction = posControl.waypointList[posControl.activeWaypointIndex + 1].action;
+    if ((navGetStateFlags(posControl.navState) & NAV_AUTO_WP) && !isLastMissionWaypoint()) {
+        const int missionEndIndex = posControl.startWpIndex + posControl.waypointCount;
+        const int candidateNextIndex = posControl.activeWaypointIndex + 1;
 
-        if (!(nextWpAction == NAV_WP_ACTION_SET_POI || nextWpAction == NAV_WP_ACTION_SET_HEAD)) {
-            uint8_t nextWpIndex = posControl.activeWaypointIndex + 1;
-            if (nextWpAction == NAV_WP_ACTION_JUMP) {
-                if (posControl.waypointList[posControl.activeWaypointIndex + 1].p3 != 0 ||
-                    posControl.waypointList[posControl.activeWaypointIndex + 1].p2 == -1) {
-                    nextWpIndex = posControl.waypointList[posControl.activeWaypointIndex + 1].p1 + posControl.startWpIndex;
-                } else if (posControl.activeWaypointIndex + 2 <= posControl.startWpIndex + posControl.waypointCount - 1) {
-                    if (posControl.waypointList[posControl.activeWaypointIndex + 2].action != NAV_WP_ACTION_JUMP) {
-                        nextWpIndex++;
-                    } else {
-                        return false;   // give up - too complicated
-                    }
+        if (posControl.startWpIndex < 0 ||
+            posControl.waypointCount <= 0 ||
+            candidateNextIndex < posControl.startWpIndex ||
+            candidateNextIndex >= missionEndIndex ||
+            candidateNextIndex >= NAV_MAX_WAYPOINTS) {
+            return false;
+        }
+
+        const navWaypoint_t *nextWp = &posControl.waypointList[candidateNextIndex];
+        const navWaypointActions_e nextWpAction = (navWaypointActions_e)nextWp->action;
+
+        if (nextWpAction == NAV_WP_ACTION_JUMP) {
+            int8_t resolvedIndex;
+            if (nextWp->p3 > 0 || nextWp->p3 == -1 || nextWp->p2 == -1) {
+                if (!resolveJumpTargetIndex(nextWp->p1, &resolvedIndex)) {
+                    return false;
                 }
+            } else if (nextWp->p3 == 0 && (candidateNextIndex + 1) < missionEndIndex && (candidateNextIndex + 1) < NAV_MAX_WAYPOINTS) {
+                const navWaypointActions_e afterJumpAction = (navWaypointActions_e)posControl.waypointList[candidateNextIndex + 1].action;
+                if (isGeoWaypointAction(afterJumpAction) || afterJumpAction == NAV_WP_ACTION_RTH) {
+                    resolvedIndex = (int8_t)(candidateNextIndex + 1);
+                } else {
+                    return false;   // give up - non-geo or chained JUMP
+                }
+            } else {
+                return false;
             }
-            mapWaypointToLocalPosition(nextWpPos, &posControl.waypointList[nextWpIndex], 0);
+            mapWaypointToLocalPosition(nextWpPos, &posControl.waypointList[resolvedIndex], 0);
+            return true;
+        }
+
+        if (isGeoWaypointAction(nextWpAction) || nextWpAction == NAV_WP_ACTION_RTH) {
+            mapWaypointToLocalPosition(nextWpPos, nextWp, 0);
             return true;
         }
     }
@@ -5204,8 +5315,13 @@ static bool adjustAltitudeFromRCInput(void)
  *-----------------------------------------------------------*/
 static void setupJumpCounters(void)
 {
-    for (uint8_t wp = posControl.startWpIndex; wp < posControl.waypointCount + posControl.startWpIndex; wp++) {
-        if (posControl.waypointList[wp].action == NAV_WP_ACTION_JUMP){
+    if (posControl.startWpIndex < 0 || posControl.waypointCount <= 0) {
+        return;
+    }
+
+    const int missionEnd = MIN(posControl.startWpIndex + posControl.waypointCount, NAV_MAX_WAYPOINTS);
+    for (int wp = posControl.startWpIndex; wp < missionEnd; wp++) {
+        if (posControl.waypointList[wp].action == NAV_WP_ACTION_JUMP) {
             posControl.waypointList[wp].p3 = posControl.waypointList[wp].p2;
         }
     }
@@ -5219,7 +5335,12 @@ static void resetJumpCounter(void)
 
 static void clearJumpCounters(void)
 {
-    for (uint8_t wp = posControl.startWpIndex; wp < posControl.waypointCount + posControl.startWpIndex; wp++) {
+    if (posControl.startWpIndex < 0 || posControl.waypointCount <= 0) {
+        return;
+    }
+
+    const int missionEnd = MIN(posControl.startWpIndex + posControl.waypointCount, NAV_MAX_WAYPOINTS);
+    for (int wp = posControl.startWpIndex; wp < missionEnd; wp++) {
         if (posControl.waypointList[wp].action == NAV_WP_ACTION_JUMP) {
             posControl.waypointList[wp].p3 = 0;
         }
@@ -5421,13 +5542,19 @@ bool navSetActiveWaypointIndex(uint8_t index)
     }
 
     // Translate user-visible 0-based index to the internal absolute index
-    int8_t absoluteIndex = (int8_t)index + posControl.startWpIndex;
-    if (absoluteIndex < posControl.startWpIndex ||
-        absoluteIndex >= posControl.startWpIndex + posControl.waypointCount) {
+    int16_t absoluteIndex;
+    if (posControl.waypointCount <= 0 ||
+        !navMissionRelativeWaypointIndexToAbsolute(
+            index,
+            posControl.startWpIndex,
+            (uint16_t)posControl.waypointCount,
+            NAV_MAX_WAYPOINTS,
+            &absoluteIndex) ||
+        absoluteIndex > INT8_MAX) {
         return false;
     }
 
-    posControl.activeWaypointIndex = absoluteIndex;
+    posControl.activeWaypointIndex = (int8_t)absoluteIndex;
     posControl.wpMissionRestart = false;
 
     // Transition immediately to WAYPOINT_PRE_ACTION so the new WP is set up
@@ -5525,14 +5652,16 @@ void setWaypoint(uint8_t wpNumber, const navWaypoint_t * wpData)
                 }
 
                 posControl.waypointCount = wpNumber;
-                posControl.waypointListValid = (wpData->flag == NAV_WP_FLAG_LAST);
                 posControl.geoWaypointCount = posControl.waypointCount - nonGeoWaypointCount;
-                if (posControl.waypointListValid) {
+                if (wpData->flag == NAV_WP_FLAG_LAST) {
+                    posControl.waypointListValid = areAllUploadedMissionsJumpValid(posControl.waypointCount);
                     nonGeoWaypointCount = 0;
                     // If active WP index is beyond the new mission, reset active WP index (Mission Upload mid flight with interrupted mission) if RESUME is enabled
                     if (posControl.activeWaypointIndex >= posControl.waypointCount) {
                         posControl.activeWaypointIndex = 0;
                     }
+                } else {
+                    posControl.waypointListValid = false;
                 }
             }
         }
@@ -5583,6 +5712,7 @@ void selectMultiMissionIndex(int8_t increment)
 void loadSelectedMultiMission(uint8_t missionIndex)
 {
     uint8_t missionCount = 1;
+    bool missionComplete = false;
     posControl.waypointCount = 0;
     posControl.geoWaypointCount = 0;
 
@@ -5602,11 +5732,21 @@ void loadSelectedMultiMission(uint8_t missionIndex)
             // mission end WP
             if (posControl.waypointList[i].flag == NAV_WP_FLAG_LAST) {
                 posControl.waypointCount = i - posControl.startWpIndex + 1;
+                missionComplete = true;
                 break;
             }
         } else if (posControl.waypointList[i].flag == NAV_WP_FLAG_LAST) {
             missionCount++;
         }
+    }
+
+    if (!missionComplete) {
+        posControl.waypointCount = 0;
+        posControl.geoWaypointCount = 0;
+        posControl.startWpIndex = 0;
+        posControl.waypointListValid = false;
+    } else {
+        posControl.waypointListValid = isMissionJumpRangeValid(posControl.startWpIndex, posControl.waypointCount);
     }
 
     posControl.loadedMultiMissionIndex = posControl.multiMissionCount ? missionIndex : 0;
@@ -5800,8 +5940,17 @@ static void calculateAndSetActiveWaypoint(const navWaypoint_t * waypoint)
 /* Checks if active waypoint is last in mission */
 bool isLastMissionWaypoint(void)
 {
-    return FLIGHT_MODE(NAV_WP_MODE) && (posControl.activeWaypointIndex >= (posControl.startWpIndex + posControl.waypointCount - 1) ||
-            (posControl.waypointList[posControl.activeWaypointIndex].flag == NAV_WP_FLAG_LAST));
+    if (!FLIGHT_MODE(NAV_WP_MODE)) {
+        return false;
+    }
+
+    if (posControl.activeWaypointIndex < 0 ||
+        posControl.activeWaypointIndex >= NAV_MAX_WAYPOINTS ||
+        posControl.activeWaypointIndex >= (posControl.startWpIndex + posControl.waypointCount - 1)) {
+        return true;
+    }
+
+    return posControl.waypointList[posControl.activeWaypointIndex].flag == NAV_WP_FLAG_LAST;
 }
 
 /* Checks if Nav hold position is active */
@@ -6408,21 +6557,8 @@ navArmingBlocker_e navigationIsBlockingArming(bool *usedBypass)
      * Can't jump beyond WP list
      * Only jump to geo-referenced WP types
      */
-    if (posControl.waypointCount) {
-        for (uint8_t wp = posControl.startWpIndex; wp < posControl.waypointCount + posControl.startWpIndex; wp++){
-            if (posControl.waypointList[wp].action == NAV_WP_ACTION_JUMP){
-                if (wp == posControl.startWpIndex || posControl.waypointList[wp].p1 < 0 || posControl.waypointList[wp].p1 >= posControl.waypointCount ||
-                (posControl.waypointList[wp].p1 > (wp - posControl.startWpIndex - 2) && posControl.waypointList[wp].p1 < (wp - posControl.startWpIndex + 2)) || posControl.waypointList[wp].p2 < -1) {
-                    return NAV_ARMING_BLOCKER_JUMP_WAYPOINT_ERROR;
-                }
-
-                    /* check for target geo-ref sanity */
-                uint16_t target = posControl.waypointList[wp].p1 + posControl.startWpIndex;
-                if (!(posControl.waypointList[target].action == NAV_WP_ACTION_WAYPOINT || posControl.waypointList[target].action == NAV_WP_ACTION_HOLD_TIME || posControl.waypointList[target].action == NAV_WP_ACTION_LAND)) {
-                    return NAV_ARMING_BLOCKER_JUMP_WAYPOINT_ERROR;
-                }
-            }
-        }
+    if (posControl.waypointCount && !isMissionJumpRangeValid(posControl.startWpIndex, posControl.waypointCount)) {
+        return NAV_ARMING_BLOCKER_JUMP_WAYPOINT_ERROR;
     }
 
     return NAV_ARMING_BLOCKER_NONE;
