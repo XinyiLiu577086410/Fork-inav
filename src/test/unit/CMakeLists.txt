@@ -38,6 +38,13 @@ set_property(SOURCE maths_unittest.cc PROPERTY depends "common/maths.c")
 set_property(SOURCE navigation_fixedwing_turn_math_unittest.cc PROPERTY depends
     "navigation/navigation_fixedwing_turn_math.c" "common/maths.c")
 
+set_property(SOURCE navigation_geozone_bounds_unittest.cc PROPERTY depends
+    "common/maths.c")
+set_property(SOURCE navigation_geozone_bounds_unittest.cc PROPERTY extra_sources
+    "../test/unit/navigation_geozone_bounds_access.c")
+set_property(SOURCE navigation_geozone_bounds_unittest.cc PROPERTY definitions
+    USE_GEOZONE MAX_GEOZONES_IN_CONFIG=63 MAX_VERTICES_IN_CONFIG=126)
+
 set_property(SOURCE olc_unittest.cc PROPERTY depends "common/olc.c")
 
 set_property(SOURCE rcdevice_unittest.cc PROPERTY definitions USE_RCDEVICE)

@@ -796,10 +796,10 @@ static bool isPointInAnyOtherZone(const geoZoneRuntimeConfig_t *zone, uint8_t ty
     return isInZone;
 }
 
-static uint8_t getZonesForPos(geoZoneRuntimeConfig_t *zones[], const fpVector3_t *pos, const bool ignoreAltitude) 
+static uint8_t getZonesForPos(geoZoneRuntimeConfig_t *zones[], const uint8_t maxZones, const fpVector3_t *pos, const bool ignoreAltitude)
 {
     uint8_t count = 0;
-    for (int i = 0; i < activeGeoZonesCount; i++) {
+    for (int i = 0; i < activeGeoZonesCount && count < maxZones; i++) {
         if (isInGeozone(&activeGeoZones[i], pos, ignoreAltitude)) {
             zones[count++] = &activeGeoZones[i];
         }
@@ -807,9 +807,9 @@ static uint8_t getZonesForPos(geoZoneRuntimeConfig_t *zones[], const fpVector3_t
     return count;
 }
 
-static uint8_t getCurrentZones(geoZoneRuntimeConfig_t *zones[], const bool ignoreAltitude) 
+static uint8_t getCurrentZones(geoZoneRuntimeConfig_t *zones[], const uint8_t maxZones, const bool ignoreAltitude)
 {
-    return getZonesForPos(zones, &navGetCurrentActualPositionAndVelocity()->pos, ignoreAltitude);
+    return getZonesForPos(zones, maxZones, &navGetCurrentActualPositionAndVelocity()->pos, ignoreAltitude);
 }
 
 // in cm and cms/s
@@ -959,7 +959,7 @@ static bool isPointDirectReachable(const fpVector3_t* start, const fpVector3_t *
 
         // Intersct a exclusive Zone?
         geoZoneRuntimeConfig_t *intersectZones[MAX_GEOZONES];
-        uint8_t intersectZonesCount = getZonesForPos(intersectZones, &currentIntersect, false);
+        uint8_t intersectZonesCount = getZonesForPos(intersectZones, ARRAYLEN(intersectZones), &currentIntersect, false);
         for (uint8_t j = 0; j < intersectZonesCount; j++) {
             if (intersectZones[j]->config.type == GEOZONE_TYPE_EXCLUSIVE ) {
                 pointIsInExclusiveZone = true;
@@ -977,9 +977,9 @@ static bool isPointDirectReachable(const fpVector3_t* start, const fpVector3_t *
         }
 
         geoZoneRuntimeConfig_t *startZones[MAX_GEOZONES];
-        uint8_t startZonesCount = getZonesForPos(startZones, start, false);
+        uint8_t startZonesCount = getZonesForPos(startZones, ARRAYLEN(startZones), start, false);
         geoZoneRuntimeConfig_t *endZones[MAX_GEOZONES];
-        uint8_t endZonesCount = getZonesForPos(endZones, point, false);
+        uint8_t endZonesCount = getZonesForPos(endZones, ARRAYLEN(endZones), point, false);
 
         for (uint8_t j = 0; j < intersectZonesCount; j++) {
             for (uint8_t k = 0; k < startZonesCount; k++) {
@@ -1068,7 +1068,7 @@ static bool isPosInGreenAlt(geoZoneRuntimeConfig_t *zones[], const uint8_t zoneC
 static bool checkPathPointOrSetAlt(fpVector3_t *pos) 
 {
     geoZoneRuntimeConfig_t *zones[MAX_GEOZONES];
-    uint8_t zoneCount = getZonesForPos(zones, pos, true);
+    uint8_t zoneCount = getZonesForPos(zones, ARRAYLEN(zones), pos, true);
 
     if (zoneCount == 0) { 
         return !isAtLeastOneInclusiveZoneActive;
@@ -1105,7 +1105,7 @@ static bool checkPathPointOrSetAlt(fpVector3_t *pos)
 
 // Return value: 0 - Target direct reachable; -1 No way; >= 1 Waypoints to target 
 #define CIRCLE_POLY_SIDES 6
-static int8_t calcRthCourse(fpVector3_t* waypoints, const fpVector3_t* point, fpVector3_t* target)
+static int8_t calcRthCourse(fpVector3_t *waypoints, const uint8_t maxWaypoints, const fpVector3_t *point, fpVector3_t *target)
 {
     pathPoint_t pathPoints[MAX_PATH_PONITS];
     uint8_t pathPointCount = 0, waypointCount = 0;
@@ -1247,24 +1247,34 @@ static int8_t calcRthCourse(fpVector3_t* waypoints, const fpVector3_t* point, fp
     
     waypointCount = 0;
     current = &pathPoints[pathPointCount - 1];
-    while (current != pathPoints) {
+    while (current != pathPoints && waypointCount < pathPointCount) {
         waypointCount++;
         current = current->prev;
     }
+
+    if (waypointCount <= 1) {
+        return 0;
+    }
+
+    const uint8_t rthWpCount = waypointCount - 1;
+    if (rthWpCount > maxWaypoints || rthWpCount > INT8_MAX) {
+        return -1;
+    }
+
     // Don't set home to the WP list
     current = pathPoints[pathPointCount - 1].prev;
-    uint8_t i = waypointCount - 2;
+    uint8_t i = rthWpCount - 1;
     while (current != pathPoints) {
         waypoints[i] = current->point;
         current = current->prev;
         i--;
     }
-    return waypointCount - 1;    
+    return (int8_t)rthWpCount;
 }
 
 static void updateCurrentZones(void)
 {
-    currentZoneCount = getCurrentZones(currentZones, false);
+    currentZoneCount = getCurrentZones(currentZones, ARRAYLEN(currentZones), false);
     geozone.insideNfz = false;
     geozone.insideFz = false;
     for (uint8_t i = 0; i < currentZoneCount; i++) {
@@ -1285,7 +1295,7 @@ static void updateZoneInfos(void)
    
     nearestHorZone = NULL;
     geoZoneRuntimeConfig_t *currentZones[MAX_GEOZONES];
-    uint8_t currentZoneCount = getCurrentZones(currentZones, true);
+    uint8_t currentZoneCount = getCurrentZones(currentZones, ARRAYLEN(currentZones), true);
     int32_t currentMaxAltitude = INT32_MIN, currentMinAltitude = INT32_MAX;
 
     if (currentZoneCount == 1) {
@@ -1461,8 +1471,8 @@ void performeFenceAction(geoZoneRuntimeConfig_t *zone, fpVector3_t *intersection
         bool avoidFzStep = false;
         float fzStepAlt = 0;
         if (zone->config.type == GEOZONE_TYPE_INCLUSIVE) {
-            geoZoneRuntimeConfig_t *zones[MAX_GEOZONES_IN_CONFIG];
-            uint8_t zoneCount = getZonesForPos(zones, intersection, true);
+            geoZoneRuntimeConfig_t *zones[MAX_GEOZONES];
+            uint8_t zoneCount = getZonesForPos(zones, ARRAYLEN(zones), intersection, true);
             
             float maxAlt = FLT_MAX;
             for (uint8_t i = 0; i < zoneCount; i++) {
@@ -2076,7 +2086,7 @@ int8_t geozoneCheckForNFZAtCourse(bool isRTH)
         return 0;
     }
 
-    int8_t waypointCount = calcRthCourse(rthWaypoints, &navGetCurrentActualPositionAndVelocity()->pos, &posControl.rthState.homePosition.pos);
+    int8_t waypointCount = calcRthCourse(rthWaypoints, ARRAYLEN(rthWaypoints), &navGetCurrentActualPositionAndVelocity()->pos, &posControl.rthState.homePosition.pos);
     if (waypointCount > 0) {
         rthWaypointCount = waypointCount;
         rthWaypointIndex = 0;
@@ -2095,7 +2105,7 @@ bool isGeozoneActive(void)
 void geozoneUpdateMaxHomeAltitude(void) {
     int32_t altitude = INT32_MIN;
     geoZoneRuntimeConfig_t *zones[MAX_GEOZONES];
-    uint8_t zoneCount = getZonesForPos(zones, &posControl.rthState.homePosition.pos, false);
+    uint8_t zoneCount = getZonesForPos(zones, ARRAYLEN(zones), &posControl.rthState.homePosition.pos, false);
     for (uint8_t i = 0; i < zoneCount; i++) {
         if (zones[i]->config.type == GEOZONE_TYPE_INCLUSIVE) {
             altitude = MAX(zones[i]->config.maxAltitude, altitude);
