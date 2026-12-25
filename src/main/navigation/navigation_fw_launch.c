@@ -326,9 +326,15 @@ static void resetPidsIfNeeded(void) {
 
 static void updateRcCommand(void)
 {
+    if (fwLaunch.currentState >= FW_LAUNCH_STATE_ABORTED) {
+        return;
+    }
+
     // lock roll and yaw and apply needed pitch angle
     rcCommand[ROLL] = 0;
-    rcCommand[PITCH] = pidAngleToRcCommand(-DEGREES_TO_DECIDEGREES(fwLaunch.pitchAngle), pidProfile()->max_angle_inclination[FD_PITCH]);
+    if (fwLaunch.currentState != FW_LAUNCH_STATE_FINISH) {
+        rcCommand[PITCH] = pidAngleToRcCommand(-DEGREES_TO_DECIDEGREES(fwLaunch.pitchAngle), pidProfile()->max_angle_inclination[FD_PITCH]);
+    }
     rcCommand[YAW] = 0;
 }
 
@@ -487,13 +493,13 @@ static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_MOTOR_SPINUP(timeUs_
     const uint16_t motorSpinUpMs = navConfig()->fw.launch_motor_spinup_time;
     const uint16_t launchThrottle = setDesiredThrottle(currentBatteryProfile->nav.fw.launch_throttle, false);
 
-    if (elapsedTimeMs > motorSpinUpMs) {
+    if (elapsedTimeMs >= motorSpinUpMs) {
         rcCommand[THROTTLE] = launchThrottle;
         return FW_LAUNCH_EVENT_SUCCESS;
     }
     else {
         const uint16_t minIdleThrottle = MAX(getThrottleIdleValue(), currentBatteryProfile->nav.fw.launch_idle_throttle);
-        rcCommand[THROTTLE] = scaleRangef(elapsedTimeMs, 0.0f, motorSpinUpMs,  minIdleThrottle, launchThrottle);
+        rcCommand[THROTTLE] = lrintf(scaleRangef(elapsedTimeMs, 0.0f, motorSpinUpMs, minIdleThrottle, launchThrottle));
     }
 
     return FW_LAUNCH_EVENT_NONE;
@@ -542,7 +548,7 @@ static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_FINISH(timeUs_t curr
     const timeMs_t elapsedTimeMs = currentStateElapsedMs(currentTimeUs);
     const timeMs_t endTimeMs = navConfig()->fw.launch_end_time;
 
-    if (elapsedTimeMs > endTimeMs || isRollPitchStickDeflected(navConfig()->fw.launch_land_abort_deadband)) {
+    if (elapsedTimeMs >= endTimeMs || isRollPitchStickDeflected(navConfig()->fw.launch_land_abort_deadband)) {
         return FW_LAUNCH_EVENT_SUCCESS;     // End launch go to FW_LAUNCH_STATE_FLYING state
     }
     else {
@@ -550,9 +556,10 @@ static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_FINISH(timeUs_t curr
         // Do the same for throttle when manual launch throttle isn't used
         if (!navConfig()->fw.launch_manual_throttle) {
             const uint16_t launchThrottle = setDesiredThrottle(currentBatteryProfile->nav.fw.launch_throttle, false);
-            rcCommand[THROTTLE] = scaleRangef(elapsedTimeMs, 0.0f, endTimeMs, launchThrottle, rcCommand[THROTTLE]);
+            rcCommand[THROTTLE] = lrintf(scaleRangef(elapsedTimeMs, 0.0f, endTimeMs, launchThrottle, rcCommand[THROTTLE]));
         }
-        fwLaunch.pitchAngle = scaleRangef(elapsedTimeMs, 0.0f, endTimeMs, navConfig()->fw.launch_climb_angle, rcCommand[PITCH]);
+        const int16_t launchPitchCommand = pidAngleToRcCommand(-DEGREES_TO_DECIDEGREES(navConfig()->fw.launch_climb_angle), pidProfile()->max_angle_inclination[FD_PITCH]);
+        rcCommand[PITCH] = lrintf(scaleRangef(elapsedTimeMs, 0.0f, endTimeMs, launchPitchCommand, rcCommand[PITCH]));
     }
 
     return FW_LAUNCH_EVENT_NONE;
