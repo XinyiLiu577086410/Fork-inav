@@ -615,7 +615,7 @@ static float getVelocityExpoAttenuationFactor(float velTotal, float velMax)
     return 1.0f - posControl.posResponseExpo * (1.0f - (velScale * velScale));  // x^3 expo factor
 }
 
-static void updatePositionVelocityController_MC(const float maxSpeed)
+STATIC_UNIT_TESTED void updatePositionVelocityController_MC(const float maxSpeed)
 {
     if (FLIGHT_MODE(NAV_COURSE_HOLD_MODE)) {
         // Position held at cruise speeds below 0.5 m/s, otherwise desired neu velocities set directly from cruise speed
@@ -645,13 +645,13 @@ static void updatePositionVelocityController_MC(const float maxSpeed)
      * 1 - computed velocity is > maxSpeed
      * 2 - in WP mission or RTH Trackback when: slowDownForTurning is OFF, not a hold waypoint and computed speed is < maxSpeed
      */
-    if (
+    if (neuVelTotal > 0.0f && (
         ((navGetCurrentStateFlags() & NAV_AUTO_WP || posControl.flags.rthTrackbackActive) &&
         !isNavHoldPositionActive() &&
         neuVelTotal < maxSpeed &&
         !navConfig()->mc.slowDownForTurning
         ) || neuVelTotal > maxSpeed
-    ) {
+    )) {
         neuVelX = maxSpeed * (neuVelX / neuVelTotal);
         neuVelY = maxSpeed * (neuVelY / neuVelTotal);
         neuVelTotal = maxSpeed;
