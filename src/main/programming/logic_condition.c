@@ -428,8 +428,12 @@ static int logicConditionCompute(
         break;
 
         case LOGIC_CONDITION_MAP_INPUT:
-            return scaleRange(constrain(operandA, 0, operandB), 0, operandB, 0, 1000);
-        break;
+            if (operandB != 0) {
+                return scaleRange(constrain(operandA, 0, operandB), 0, operandB, 0, 1000);
+            } else {
+                return 0;
+            }
+            break;
 
         case LOGIC_CONDITION_MAP_OUTPUT:
             return scaleRange(constrain(operandA, 0, 1000), 0, 1000, 0, operandB);
