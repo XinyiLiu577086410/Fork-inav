@@ -121,8 +121,10 @@ void jetiExBusDecodeChannelFrame(uint8_t *exBusFrame)
 {
     uint16_t value;
     uint8_t frameAddr;
-    uint8_t channelDataLen = exBusFrame[EXBUS_HEADER_LEN - 1];
-    uint8_t receivedChannelCount = MIN((channelDataLen) / 2, JETIEXBUS_CHANNEL_COUNT);
+    const uint8_t msgLen = exBusFrame[EXBUS_HEADER_MSG_LEN];
+    const uint8_t maxPayloadLen = (msgLen >= EXBUS_OVERHEAD) ? (msgLen - EXBUS_OVERHEAD) : 0;
+    const uint8_t channelDataLen = MIN(exBusFrame[EXBUS_HEADER_LEN - 1], maxPayloadLen);
+    const uint8_t receivedChannelCount = MIN(channelDataLen / 2, JETIEXBUS_CHANNEL_COUNT);
 
     // Decode header
     switch (((uint16_t)exBusFrame[EXBUS_HEADER_SYNC] << 8) | ((uint16_t)exBusFrame[EXBUS_HEADER_REQ])) {
@@ -187,7 +189,7 @@ FAST_CODE NOINLINE static void jetiExBusDataReceive(uint16_t c, void *data)
         case EXBUS_START_REQUEST_FRAME:
             jetiExBusRequestState = EXBUS_STATE_IN_PROGRESS;
             jetiExBusFrame = jetiExBusRequestFrame;
-            jetiExBusFrameMaxSize = EXBUS_MAX_CHANNEL_FRAME_SIZE;
+            jetiExBusFrameMaxSize = EXBUS_MAX_REQUEST_FRAME_SIZE;
             break;
 
         default:
@@ -203,7 +205,7 @@ FAST_CODE NOINLINE static void jetiExBusDataReceive(uint16_t c, void *data)
         }
     }
 
-    if (jetiExBusFramePosition == jetiExBusFrameMaxSize) {
+    if (jetiExBusFramePosition >= jetiExBusFrameMaxSize) {
         // frame overrun
         jetiExBusFrameReset();
         jetiExBusFrameState = EXBUS_STATE_ZERO;
@@ -218,13 +220,16 @@ FAST_CODE NOINLINE static void jetiExBusDataReceive(uint16_t c, void *data)
 
     // Check the header for the message length
     if (jetiExBusFramePosition == EXBUS_HEADER_LEN) {
-        if ((jetiExBusFrameState == EXBUS_STATE_IN_PROGRESS) && (jetiExBusFrame[EXBUS_HEADER_MSG_LEN] <= EXBUS_MAX_CHANNEL_FRAME_SIZE)) {
-            jetiExBusFrameLength = jetiExBusFrame[EXBUS_HEADER_MSG_LEN];
+        const uint8_t msgLen = jetiExBusFrame[EXBUS_HEADER_MSG_LEN];
+        if ((jetiExBusFrameState == EXBUS_STATE_IN_PROGRESS) &&
+            (msgLen >= EXBUS_OVERHEAD) && (msgLen <= EXBUS_MAX_CHANNEL_FRAME_SIZE)) {
+            jetiExBusFrameLength = msgLen;
             return;
         }
 
-        if ((jetiExBusRequestState == EXBUS_STATE_IN_PROGRESS) && (jetiExBusFrame[EXBUS_HEADER_MSG_LEN] <= EXBUS_MAX_REQUEST_FRAME_SIZE)) {
-            jetiExBusFrameLength = jetiExBusFrame[EXBUS_HEADER_MSG_LEN];
+        if ((jetiExBusRequestState == EXBUS_STATE_IN_PROGRESS) &&
+            (msgLen >= EXBUS_OVERHEAD) && (msgLen <= EXBUS_MAX_REQUEST_FRAME_SIZE)) {
+            jetiExBusFrameLength = msgLen;
             return;
         }
 

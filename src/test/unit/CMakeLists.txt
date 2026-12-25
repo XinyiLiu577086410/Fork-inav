@@ -45,6 +45,11 @@ set_property(SOURCE rcdevice_unittest.cc PROPERTY depends
     "common/bitarray.c" "common/crc.c" "io/rcdevice.c" "io/rcdevice_cam.c"
     "fc/rc_modes.c" "common/maths.c")
 
+set_property(SOURCE rx_serial_isr_bounds_unittest.cc PROPERTY depends
+    "rx/ibus.c" "rx/ghst.c" "rx/jetiexbus.c" "common/crc.c" "common/maths.c" "common/streambuf.c")
+set_property(SOURCE rx_serial_isr_bounds_unittest.cc PROPERTY definitions
+    USE_SERIALRX_IBUS USE_SERIALRX_GHST USE_SERIALRX_JETIEXBUS USART_TypeDef=void)
+
 set_property(SOURCE sensor_gyro_unittest.cc PROPERTY depends
     "build/debug.c" "common/maths.c" "common/calibration.c" "common/filter.c"
     "drivers/accgyro/accgyro_fake.c" "sensors/gyro.c" "sensors/boardalignment.c")

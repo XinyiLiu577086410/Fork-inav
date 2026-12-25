@@ -89,7 +89,7 @@ typedef struct ghstFrameDef_s {
 } ghstFrameDef_t;
 
 typedef union ghstFrame_u {
-    uint8_t bytes[GHST_FRAME_SIZE];
+    uint8_t bytes[sizeof(ghstFrameDef_t)];
     ghstFrameDef_t frame;
 } ghstFrame_t;
 

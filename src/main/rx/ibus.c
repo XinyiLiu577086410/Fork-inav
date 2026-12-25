@@ -110,9 +110,13 @@ static void ibusDataReceive(uint16_t c, void *rxCallbackData)
             ibusFrameSize = 31;
             ibusChecksum = 0x0000;
             ibusChannelOffset = 1;
-        } else if (ibusSyncByte != c) {
+        } else if ((ibusSyncByte == 0) || (ibusSyncByte != c)) {
             return;
         }
+    }
+
+    if ((ibusFrameSize == 0) || (ibusFrameSize > IBUS_BUFFSIZE) || (ibusFramePosition >= ibusFrameSize)) {
+        return;
     }
 
     ibus[ibusFramePosition] = (uint8_t)c;
@@ -216,6 +220,8 @@ bool ibusInit(const rxConfig_t *rxConfig, rxRuntimeConfig_t *rxRuntimeConfig)
 {
     UNUSED(rxConfig);
     ibusSyncByte = 0;
+    ibusFrameSize = 0;
+    ibusFrameDone = false;
 
     rxRuntimeConfig->channelCount = IBUS_MAX_CHANNEL;
     rxRuntimeConfig->rcReadRawFn = ibusReadRawRC;

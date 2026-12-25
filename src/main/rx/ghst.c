@@ -109,6 +109,7 @@ static ghstFailsafeTracker_t ghstFsTracker[GHST_UL_RC_CHANS_FRAME_COUNT];
 #define GHST_FRAME_LENGTH_ADDRESS       1
 #define GHST_FRAME_LENGTH_FRAMELENGTH   1
 #define GHST_FRAME_LENGTH_TYPE_CRC      1
+#define GHST_FRAME_LENGTH_MIN           (GHST_FRAME_LENGTH_ADDRESS + GHST_FRAME_LENGTH_FRAMELENGTH + GHST_FRAME_LENGTH_TYPE_CRC + 1)
 
 // called from telemetry/ghst.c
 void ghstRxWriteTelemetryData(const void *data, int len)
@@ -157,7 +158,12 @@ STATIC_UNIT_TESTED void ghstDataReceive(uint16_t c, void *data)
 
     // assume frame is 5 bytes long until we have received the frame length
     // full frame length includes the length of the address and framelength fields
-    const int fullFrameLength = ghstFrameIdx < 3 ? 5 : ghstIncomingFrame.frame.len + GHST_FRAME_LENGTH_ADDRESS + GHST_FRAME_LENGTH_FRAMELENGTH;
+    const int fullFrameLength = ghstFrameIdx < 2 ? 5 : ghstIncomingFrame.frame.len + GHST_FRAME_LENGTH_ADDRESS + GHST_FRAME_LENGTH_FRAMELENGTH;
+
+    if (fullFrameLength < GHST_FRAME_LENGTH_MIN || fullFrameLength > (int)sizeof(ghstIncomingFrame)) {
+        ghstFrameIdx = 0;
+        return;
+    }
 
     if (ghstFrameIdx < fullFrameLength) {
         ghstIncomingFrame.bytes[ghstFrameIdx++] = (uint8_t)c;
@@ -250,8 +256,12 @@ uint8_t ghstFrameStatus(rxRuntimeConfig_t *rxRuntimeState)
     if (ghstFrameAvailable) {
         ghstFrameAvailable = false;
 
-        const uint8_t crc = ghstFrameCRC(&ghstValidatedFrame);
         const int fullFrameLength = ghstValidatedFrame.frame.len + GHST_FRAME_LENGTH_ADDRESS + GHST_FRAME_LENGTH_FRAMELENGTH;
+        if (fullFrameLength < GHST_FRAME_LENGTH_MIN || fullFrameLength > (int)sizeof(ghstValidatedFrame)) {
+            return ghstFailsafeFlag | RX_FRAME_DROPPED;
+        }
+
+        const uint8_t crc = ghstFrameCRC(&ghstValidatedFrame);
         if (crc == ghstValidatedFrame.bytes[fullFrameLength - 1] && ghstValidatedFrame.frame.addr == GHST_ADDR_FC) {
             ghstValidatedFrameAvailable = true;
             return ghstFailsafeFlag | RX_FRAME_COMPLETE | RX_FRAME_PROCESSING_REQUIRED;            // request callback through ghstProcessFrame to do the decoding  work
