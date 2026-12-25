@@ -93,7 +93,9 @@ void setControlProfile(uint8_t profileIndex)
 
 void activateControlConfig(void)
 {
-    generateThrottleCurve(currentControlProfile);
+    if (currentControlProfile) {
+        generateThrottleCurve(currentControlProfile);
+    }
 }
 
 void changeControlProfile(uint8_t profileIndex)

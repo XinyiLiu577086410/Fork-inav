@@ -179,6 +179,14 @@ extern "C" {
     {
     }
 
+    void mixerUpdateThrottleIdle(void)
+    {
+    }
+
+    void activateControlConfig(void)
+    {
+    }
+
     uint16_t fakeBattSensorGetVBat(void)
     {
         return 0;

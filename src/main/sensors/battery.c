@@ -312,6 +312,8 @@ void setBatteryProfile(uint8_t profileIndex)
         setConfigProfile(currentBatteryProfile->controlProfile - 1);
     }
     mixerUpdateThrottleRateLimit();
+    mixerUpdateThrottleIdle();
+    activateControlConfig();
 }
 
 void activateBatteryProfile(void)

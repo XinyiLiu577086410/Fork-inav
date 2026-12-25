@@ -113,10 +113,20 @@ void pgResetFn_timerOverrides(timerOverride_t *instance)
     }
 }
 
+void mixerUpdateThrottleIdle(void)
+{
+    throttleIdleValue = motorConfig()->mincommand + (((getMaxThrottle() - motorConfig()->mincommand) / 100.0f) * currentBatteryProfile->motor.throttleIdle);
+
+    if (!feature(FEATURE_REVERSIBLE_MOTORS)) {
+        throttleRangeMin = throttleIdleValue;
+        motorValueWhenStopped = ifMotorstopFeatureEnabled() ? motorConfig()->mincommand : throttleIdleValue;
+    }
+}
+
 int getThrottleIdleValue(void)
 {
     if (!throttleIdleValue) {
-        throttleIdleValue = motorConfig()->mincommand + (((getMaxThrottle() - motorConfig()->mincommand) / 100.0f) * currentBatteryProfile->motor.throttleIdle);
+        mixerUpdateThrottleIdle();
     }
 
     return throttleIdleValue;
@@ -265,7 +275,7 @@ float mixerGetThrottleRateLimit(void)
 
 void mixerResetDisarmedMotors(void)
 {
-    getThrottleIdleValue();
+    mixerUpdateThrottleIdle();
 
     if (feature(FEATURE_REVERSIBLE_MOTORS)) {
         motorZeroCommand = reversibleMotorsConfig()->neutral;

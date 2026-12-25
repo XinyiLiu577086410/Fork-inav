@@ -152,6 +152,7 @@ motorStatus_e getMotorStatus(void);
 
 void writeAllMotors(int16_t mc);
 void mixerInit(void);
+void mixerUpdateThrottleIdle(void);
 void mixerUpdateThrottleRateLimit(void);
 void mixerUpdateStateFlags(void);
 void mixerResetDisarmedMotors(void);
