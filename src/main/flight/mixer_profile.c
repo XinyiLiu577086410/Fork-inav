@@ -1839,9 +1839,10 @@ bool outputProfileHotSwitch(int profile_index)
         // LOG_INFO(PWM, "mixer switch failed, checkMixerProfileHotSwitchAvalibility");
         return false;
     }
-    if  ((posControl.navState != NAV_STATE_IDLE) && (posControl.navState != NAV_STATE_MIXERAT_IN_PROGRESS))
-    {
-        // LOG_INFO(PWM, "mixer switch failed, navState != NAV_STATE_IDLE");
+    if ((posControl.navState != NAV_STATE_IDLE) &&
+        (posControl.navState != NAV_STATE_MIXERAT_IN_PROGRESS) &&
+        (posControl.navState != NAV_STATE_ALTHOLD_IN_PROGRESS)) {
+        // LOG_INFO(PWM, "mixer switch failed, disallowed navState");
         return false;
     }
     if (!setConfigMixerProfile(profile_index))
