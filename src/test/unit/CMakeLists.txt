@@ -226,6 +226,10 @@ set_property(SOURCE pitotmeter_failed_hw_validity_unittest.cc PROPERTY definitio
 set_property(SOURCE servos_swap_roll_yaw_unittest.cc PROPERTY depends
     "flight/servos.c" "common/maths.c" "common/filter.c" "common/lulu.c" "programming/logic_condition.c")
 
+set_property(SOURCE smith_predictor_unittest.cc PROPERTY depends
+    "flight/smith_predictor.c" "common/filter.c" "common/maths.c" "common/lulu.c")
+set_property(SOURCE smith_predictor_unittest.cc PROPERTY definitions USE_SMITH_PREDICTOR)
+
 function(unit_test src)
     get_filename_component(basename ${src} NAME)
     string(REPLACE ".cc" "" name ${basename} )

@@ -28,19 +28,27 @@
 #include "platform.h"
 #ifdef USE_SMITH_PREDICTOR
 
+#include <math.h>
 #include <stdbool.h>
+#include <string.h>
 #include "common/axis.h"
+#include "common/maths.h"
 #include "common/utils.h"
 #include "flight/smith_predictor.h"
 #include "build/debug.h"
 
-float FAST_CODE applySmithPredictor(uint8_t axis, smithPredictor_t *predictor, float sample) {
+float FAST_CODE applySmithPredictor(uint8_t axis, smithPredictor_t *predictor, float sample)
+{
     UNUSED(axis);
     if (predictor->enabled) {
+        const uint8_t samples = MIN(predictor->samples, (uint8_t)MAX_SMITH_SAMPLES);
+        if (predictor->idx > samples) {
+            predictor->idx = 0;
+        }
         predictor->data[predictor->idx] = sample;
 
         predictor->idx++;
-        if (predictor->idx > predictor->samples) {
+        if (predictor->idx > samples) {
             predictor->idx = 0;
         }
 
@@ -53,16 +61,24 @@ float FAST_CODE applySmithPredictor(uint8_t axis, smithPredictor_t *predictor, f
     return sample;
 }
 
-void smithPredictorInit(smithPredictor_t *predictor, float delay, float strength, uint16_t filterLpfHz, uint32_t looptime) {
-    if (delay > 0.1f) {
-        predictor->enabled = true;
-        predictor->samples = (delay * 1000) / looptime;
-        predictor->idx = 0;
-        predictor->smithPredictorStrength = strength;
-        pt1FilterInit(&predictor->smithPredictorFilter, filterLpfHz, US2S(looptime));
-    } else {
-        predictor->enabled = false;
+void smithPredictorInit(smithPredictor_t *predictor, float delay, float strength, uint16_t filterLpfHz, uint32_t looptime)
+{
+    predictor->idx = 0;
+    predictor->samples = 0;
+    memset(predictor->data, 0, sizeof(predictor->data));
+
+    if (looptime > 0 && isfinite(delay) && delay > 0.1f) {
+        const float rawSamples = (delay * 1000.0f) / (float)looptime;
+        if (isfinite(rawSamples) && rawSamples >= 1.0f) {
+            predictor->enabled = true;
+            predictor->samples = (uint8_t)MIN(rawSamples, (float)MAX_SMITH_SAMPLES);
+            predictor->smithPredictorStrength = strength;
+            pt1FilterInit(&predictor->smithPredictorFilter, filterLpfHz, US2S(looptime));
+            return;
+        }
     }
+
+    predictor->enabled = false;
 }
 
 #endif
