@@ -186,10 +186,14 @@ void autotuneFixedWingUpdate(const flight_dynamics_index_t axis, float desiredRa
     static timeMs_t previousSampleTimeMs = 0;
     const timeDelta_t timeSincePreviousSample = currentTimeMs - previousSampleTimeMs;
 
-    // Use different max rate in ANLGE mode
-    if (FLIGHT_MODE(ANGLE_MODE)) {
+    // Use different max rate in ANGLE mode for roll and pitch (yaw is rate-controlled)
+    if (FLIGHT_MODE(ANGLE_MODE) && axis < ANGLE_INDEX_COUNT) {
         float maxDesiredRateInAngleMode = DECIDEGREES_TO_DEGREES(pidProfile()->max_angle_inclination[axis] * 1.0f) * pidBank()->pid[PID_LEVEL].P * FP_PID_LEVEL_P_MULTIPLIER;
         maxDesiredRate = MIN(maxRateSetting, maxDesiredRateInAngleMode);
+    }
+
+    if (maxDesiredRate <= 0.0f) {
+        return;
     }
 
     const float stickInput = absDesiredRate / maxDesiredRate;

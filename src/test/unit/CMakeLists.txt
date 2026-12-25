@@ -175,6 +175,12 @@ set_property(SOURCE mixer_battery_profile_throttle_rate_limit_unittest.cc PROPER
     "flight/mixer.c" "sensors/battery.c" "common/maths.c" "common/filter.c" "common/lulu.c")
 set_property(SOURCE mixer_battery_profile_throttle_rate_limit_unittest.cc PROPERTY definitions USE_ADC)
 
+set_property(SOURCE pid_autotune_fw_angle_unittest.cc PROPERTY depends
+    "common/maths.c")
+set_property(SOURCE pid_autotune_fw_angle_unittest.cc PROPERTY extra_sources
+    "../test/unit/pid_autotune_fw_angle_access.c")
+set_property(SOURCE pid_autotune_fw_angle_unittest.cc PROPERTY definitions USE_AUTOTUNE_FIXED_WING)
+
 set_property(SOURCE pid_apa_iterm_update_unittest.cc PROPERTY depends
     "common/maths.c" "common/filter.c" "common/lulu.c")
 # pid.c is #included by the access shim so the test can see its file-static state
