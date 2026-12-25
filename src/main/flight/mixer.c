@@ -828,6 +828,9 @@ void FAST_CODE mixTable(float dT)
     }
 
     #define THROTTLE_CLIPPING_FACTOR    0.33f
+    const int16_t throttleClipMargin = (throttleRange / 2) - (int16_t)(throttleRange * THROTTLE_CLIPPING_FACTOR / 2.0f);
+    const int16_t throttleClipMin = throttleRangeMin + throttleClipMargin;
+    const int16_t throttleClipMax = throttleRangeMax - throttleClipMargin;
     motorMixRange = (float)rpyMixRange / (float)throttleRange;
     if (motorMixRange > 1.0f) {
         for (int i = 0; i < motorCount; i++) {
@@ -835,11 +838,11 @@ void FAST_CODE mixTable(float dT)
         }
 
         // Allow some clipping on edges to soften correction response
-        throttleMin = throttleMin + (throttleRange / 2) - (throttleRange * THROTTLE_CLIPPING_FACTOR / 2);
-        throttleMax = throttleMin + (throttleRange / 2) + (throttleRange * THROTTLE_CLIPPING_FACTOR / 2);
+        throttleMin = throttleClipMin;
+        throttleMax = throttleClipMax;
     } else {
-        throttleMin = MIN(throttleMin + (rpyMixRange / 2), throttleMin + (throttleRange / 2) - (throttleRange * THROTTLE_CLIPPING_FACTOR / 2));
-        throttleMax = MAX(throttleMax - (rpyMixRange / 2), throttleMin + (throttleRange / 2) + (throttleRange * THROTTLE_CLIPPING_FACTOR / 2));
+        throttleMin = MIN(throttleRangeMin + (rpyMixRange / 2), throttleClipMin);
+        throttleMax = MAX(throttleRangeMax - (rpyMixRange / 2), throttleClipMax);
     }
 
     // Now add in the desired throttle, but keep in a range that doesn't clip adjusted
