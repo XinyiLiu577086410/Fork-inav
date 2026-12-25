@@ -127,6 +127,11 @@ set_property(SOURCE dronecan_application_unittest.cc PROPERTY definitions
     USE_DRONECAN CANARD_ENABLE_TAO_OPTION=0
     FC_VERSION_MAJOR=10 FC_VERSION_MINOR=0 FC_VERSION_PATCH_LEVEL=0)
 
+set_property(SOURCE fc_core_arming_throttle_unittest.cc PROPERTY depends
+    "common/maths.c")
+set_property(SOURCE fc_core_arming_throttle_unittest.cc PROPERTY extra_sources
+    "../test/unit/fc_core_arming_throttle_access.c")
+
 # PARAM_GETSET MSP payload parser - extracted from fc_msp.c's giant command
 # switch (PR #11683 Qodo review Finding 2) specifically so it's unit testable.
 set_property(SOURCE fc_msp_dronecan_unittest.cc PROPERTY depends

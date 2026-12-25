@@ -234,13 +234,11 @@ static void updateArmingStatus(void)
         }
 
         /* CHECK: Throttle */
-        if (!armingConfig()->fixed_wing_auto_arm) {
+        if ((STATE(AIRPLANE) && ifMotorstopFeatureEnabled() && armingConfig()->fixed_wing_auto_arm) || throttleStickIsLow()) {
             // Don't want this check if fixed_wing_auto_arm is in use - machine arms on throttle > LOW
-            if (throttleStickIsLow()) {
-                DISABLE_ARMING_FLAG(ARMING_DISABLED_THROTTLE);
-            } else {
-                ENABLE_ARMING_FLAG(ARMING_DISABLED_THROTTLE);
-            }
+            DISABLE_ARMING_FLAG(ARMING_DISABLED_THROTTLE);
+        } else {
+            ENABLE_ARMING_FLAG(ARMING_DISABLED_THROTTLE);
         }
 
         /* CHECK: pitch / roll sticks centered when NAV_LAUNCH_MODE enabled */
