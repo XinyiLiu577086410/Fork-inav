@@ -351,13 +351,15 @@ bool isGPSTrustworthy(void)
         ;
 }
 
-static float imuCalculateMcCogWeight(void)
+STATIC_UNIT_TESTED float imuCalculateMcCogWeight(void)
 {
     //used when flying stright. 1G acceleration
     float wCoG = imuCalculateAccelerometerWeightNearness(&imuMeasuredAccelBFFiltered);
-    float rotRateMagnitude = fast_fsqrtf(vectorNormSquared(&imuMeasuredRotationBFFiltered));
-    const float rateSlopeMax = DEGREES_TO_RADIANS((imuConfig()->acc_ignore_rate)) * 4.0f;
-    wCoG *= scaleRangef(constrainf(rotRateMagnitude, 0.0f, rateSlopeMax), 0.0f, rateSlopeMax, 1.0f, 0.0f);
+    if (imuConfig()->acc_ignore_rate > 0) {
+        float rotRateMagnitude = fast_fsqrtf(vectorNormSquared(&imuMeasuredRotationBFFiltered));
+        const float rateSlopeMax = DEGREES_TO_RADIANS((imuConfig()->acc_ignore_rate)) * 4.0f;
+        wCoG *= scaleRangef(constrainf(rotRateMagnitude, 0.0f, rateSlopeMax), 0.0f, rateSlopeMax, 1.0f, 0.0f);
+    }
     return wCoG;
 }
 static float imuCalculateMcCogAccWeight(void)
@@ -369,7 +371,7 @@ static float imuCalculateMcCogAccWeight(void)
     return wCoGAcc;
 }
 
-static RP2350_FAST_CODE void imuMahonyAHRSupdate(float dt, const fpVector3_t * gyroBF, const fpVector3_t * accBF, const fpVector3_t * magBF, const fpVector3_t * vCOG, const fpVector3_t * vCOGAcc, float accWScaler, float magWScaler)
+STATIC_UNIT_TESTED RP2350_FAST_CODE void imuMahonyAHRSupdate(float dt, const fpVector3_t * gyroBF, const fpVector3_t * accBF, const fpVector3_t * magBF, const fpVector3_t * vCOG, const fpVector3_t * vCOGAcc, float accWScaler, float magWScaler)
 {
     STATIC_FASTRAM fpVector3_t vGyroDriftEstimate = { 0 };
 
