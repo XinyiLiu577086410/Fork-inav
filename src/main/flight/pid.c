@@ -423,9 +423,23 @@ bool pidInitFilters(void)
     pt1FilterInit(&antigravityThrottleLpf, pidProfile()->antigravityCutoff, US2S(TASK_PERIOD_HZ(TASK_AUX_RATE_HZ)));
 #endif
 
-    pt1FilterSetCutoff(&pidState->ptermLpfState, yawLpfHz);
-    pt1FilterSetCutoff(&pidState->angleFilterState, pidBank()->pid[PID_LEVEL].I);
-    pt1FilterSetCutoff(&pidState->dBoostLpf, D_BOOST_LPF_HZ);
+    yawLpfHz = pidProfile()->yaw_lpf_hz;
+
+    for (uint8_t axis = FD_ROLL; axis <= FD_YAW; axis++) {
+        if (axis == FD_YAW && yawLpfHz) {
+            pt1FilterSetCutoff(&pidState[axis].ptermLpfState, yawLpfHz);
+            pidState[axis].ptermFilterApplyFn = (filterApply3FnPtr) pt1FilterApply3;
+        } else {
+            pidState[axis].ptermFilterApplyFn = (filterApply3FnPtr) nullFilterApply3;
+        }
+
+        if (pidBank()->pid[PID_LEVEL].I) {
+            pt1FilterSetCutoff(&pidState[axis].angleFilterState, pidBank()->pid[PID_LEVEL].I);
+        }
+
+        pt1FilterSetCutoff(&pidState[axis].dBoostLpf, D_BOOST_LPF_HZ);
+    }
+
     pt1FilterSetCutoff(&headingHoldRateFilter, HEADING_HOLD_ERROR_LPF_FREQ);
 
 #ifdef USE_D_BOOST
