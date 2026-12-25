@@ -6,6 +6,7 @@
 
 extern "C" {
 #include "io/osd.h"
+#include "io/osd_utils.h"
 };
 
 
@@ -68,4 +69,15 @@ TEST(OSDTest, TestCentiNumber)
 
    EXPECT_EQ(1, 1);
 
+}
+
+TEST(OSDTest, TestAdsbEmitterTypeString)
+{
+    EXPECT_STREQ(getAdsbEmitterTypeString(0), "NOINFO");
+    EXPECT_STREQ(getAdsbEmitterTypeString(14), "UAV   ");
+    EXPECT_STREQ(getAdsbEmitterTypeString(19), "POBSTC");
+    // Index 20 is one past the end of ADSB_EMITTER_TYPE_STRINGS[20]
+    EXPECT_STREQ(getAdsbEmitterTypeString(20), "UNK   ");
+    EXPECT_STREQ(getAdsbEmitterTypeString(21), "UNK   ");
+    EXPECT_STREQ(getAdsbEmitterTypeString(255), "UNK   ");
 }

@@ -35,4 +35,8 @@ int digitCount(int32_t value);
  */
 bool osdFormatCentiNumber(char *buff, int32_t centivalue, uint32_t scale, int maxDecimals, int maxScaledDecimals, int length, bool leadingZeros);
 
+#ifdef USE_ADSB
+const char *getAdsbEmitterTypeString(uint8_t typeStr);
+#endif
+
 #endif

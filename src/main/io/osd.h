@@ -184,31 +184,6 @@
 #define OSD_MSG_TERRAIN_AHEAD       "TERRAIN AHEAD!"
 #endif
 
-#ifdef USE_ADSB
-static const char* const ADSB_EMITTER_TYPE_STRINGS[] = {
-        "NOINFO",  //  0 - No information about the emitter type
-        "LIGHT ",  //  1 - Light aircraft
-        "SMALL ",  //  2 - Small aircraft
-        "LARGE ",  //  3 - Large aircraft
-        "HVLARG",  //  4 - High vortex large
-        "HEAVY ",  //  5 - Heavy aircraft
-        "HMANUV",  //  6 - Highly maneuverable aircraft
-        "ROTORC",  //  7 - Rotocraft (e.g., helicopter)
-        "UNASGN",  //  8 - Unassigned type
-        "GLIDER",  //  9 - Glider
-        "LTAIR ",  // 10 - Lighter-than-air aircraft
-        "PARACH",  // 11 - Parachute
-        "ULTLIT",  // 12 - Ultra light aircraft
-        "UNASG2",  // 13 - Unassigned 2
-        "UAV   ",  // 14 - Unmanned Aerial Vehicle (drone)
-        "SPACE ",  // 15 - Spacecraft
-        "UNASG3",  // 16 - Unassigned 3
-        "EMRSUR",  // 17 - Emergency surface vehicle
-        "SERSUR",  // 18 - Service surface vehicle
-        "POBSTC",  // 19 - Point obstacle
-};
-#endif
-
 typedef enum {
     OSD_RSSI_VALUE,
     OSD_MAIN_BATT_VOLTAGE,

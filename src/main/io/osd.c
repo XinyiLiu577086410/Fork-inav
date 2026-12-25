@@ -1498,17 +1498,6 @@ static void osdDrawDirCardinal(displayPort_t *display, unsigned gx, unsigned gy,
     displayWriteCharWithAttr(display, gx, gy, SYM_HUD_CARDINAL + iconIndexOffset, elemAttr);
 }
 
-#ifdef USE_ADSB
-const char* getAdsbEmitterTypeString(uint8_t typeStr)
-{
-    if (typeStr <= sizeof(ADSB_EMITTER_TYPE_STRINGS) / sizeof(ADSB_EMITTER_TYPE_STRINGS[0])){
-        return ADSB_EMITTER_TYPE_STRINGS[typeStr];
-    }
-
-    return "UNK   ";
-}
-#endif
-
 static uint16_t crc_accumulate(uint8_t data, uint16_t crcAccum)
 {
     uint8_t tmp;
