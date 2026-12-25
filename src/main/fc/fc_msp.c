@@ -235,6 +235,11 @@ static void mspSerialPassthroughFn(serialPort_t *serialPort)
 
 static mspResult_e mspFcSetPassthroughCommand(sbuf_t *dst, sbuf_t *src, mspPostProcessFnPtr *mspPostProcessFn)
 {
+    // Entering passthrough blocks the flight controller or stops motor outputs; refuse while armed
+    if (ARMING_FLAG(ARMED)) {
+        return MSP_RESULT_ERROR;
+    }
+
     const unsigned int dataSize = sbufBytesRemaining(src);  /* Payload size in Bytes */
 
     if (dataSize == 0) {
@@ -261,11 +266,6 @@ static mspResult_e mspFcSetPassthroughCommand(sbuf_t *dst, sbuf_t *src, mspPostP
          break;
 #ifdef USE_SERIAL_4WAY_BLHELI_INTERFACE
     case MSP_PASSTHROUGH_ESC_4WAY:
-        // entering the 4way interface stops the motor outputs, refuse while armed
-        if (ARMING_FLAG(ARMED)) {
-            return MSP_RESULT_ERROR;
-        }
-
         // get channel number
         // switch all motor lines HI
         // reply with the count of ESC found
@@ -4707,6 +4707,11 @@ static void readMspSimulatorValues(sbuf_t *src, const int dataSize, const uint8_
 
 static mspResult_e mspProcessSimulatorCommand(sbuf_t *dst, sbuf_t *src, const int dataSize)
 {
+    // Reject MSP_SIMULATOR during real armed flight; allow ongoing HITL/SITL streams while armed
+    if (ARMING_FLAG(ARMED) && !ARMING_FLAG(SIMULATOR_MODE_HITL) && !ARMING_FLAG(SIMULATOR_MODE_SITL)) {
+        return MSP_RESULT_ERROR;
+    }
+
     if (dataSize < 2) {
         return MSP_RESULT_ERROR;
     }
@@ -4716,24 +4721,32 @@ static mspResult_e mspProcessSimulatorCommand(sbuf_t *dst, sbuf_t *src, const in
         return MSP_RESULT_ERROR;
     }
 
+    uint16_t flags;
     if (simMspVersion == SIMULATOR_MSP_VERSION_3) {
         if (dataSize < 3) {
             return MSP_RESULT_ERROR;
         }
-        simulatorData.flags = sbufReadU16(src);
+        flags = sbufReadU16(src);
     } else {
-        simulatorData.flags = sbufReadU8(src);
+        flags = sbufReadU8(src);
     }
+
+    if (!(flags & HITL_SITL_MODE) && !(flags & HITL_ENABLE) && flags != 0) {
+        if (ARMING_FLAG(ARMED)) {
+            return MSP_RESULT_ERROR;
+        }
+        // Non-zero flags but HITL_ENABLE cleared — reboot to clean state
+        simulatorData.flags = flags;
+        fcReboot(false);
+        return MSP_RESULT_NO_REPLY;
+    }
+
+    simulatorData.flags = flags;
 
     const int remainingPayload = (int)sbufBytesRemaining(src);
 
     if (!SIMULATOR_HAS_OPTION(HITL_SITL_MODE)) {
         if (!SIMULATOR_HAS_OPTION(HITL_ENABLE)) {
-            if (simulatorData.flags) {
-                // Non-zero flags but HITL_ENABLE cleared — reboot to clean state
-                fcReboot(false);
-                return MSP_RESULT_NO_REPLY;
-            }
             // flags == 0: clean stop signal — disable HITL and disarm
             if (ARMING_FLAG(SIMULATOR_MODE_HITL)) {
                 DISABLE_ARMING_FLAG(SIMULATOR_MODE_HITL);
