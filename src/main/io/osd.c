@@ -1824,7 +1824,7 @@ static bool osdDrawSingleElement(uint8_t item)
     case OSD_CUSTOM_ELEMENT_1:
     case OSD_CUSTOM_ELEMENT_2:
     case OSD_CUSTOM_ELEMENT_3:
-        customElementDrawElement(osdDisplayPort, buff, item - OSD_CUSTOM_ELEMENT_1, elemPosX, elemPosY);
+        customElementDrawElement(osdDisplayPort, buff, sizeof(buff), item - OSD_CUSTOM_ELEMENT_1, elemPosX, elemPosY);
         return true;
 
     case OSD_CUSTOM_ELEMENT_4:
@@ -1832,7 +1832,7 @@ static bool osdDrawSingleElement(uint8_t item)
     case OSD_CUSTOM_ELEMENT_6:
     case OSD_CUSTOM_ELEMENT_7:
     case OSD_CUSTOM_ELEMENT_8:
-        customElementDrawElement(osdDisplayPort, buff, item - OSD_CUSTOM_ELEMENT_4 + 3, elemPosX, elemPosY);
+        customElementDrawElement(osdDisplayPort, buff, sizeof(buff), item - OSD_CUSTOM_ELEMENT_4 + 3, elemPosX, elemPosY);
         return true;
     case OSD_RSSI_VALUE:
         {

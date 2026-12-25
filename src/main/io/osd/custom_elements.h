@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <stddef.h>
+
 #include "config/parameter_group.h"
 
 #define OSD_CUSTOM_ELEMENT_TEXT_SIZE 16
@@ -86,11 +88,12 @@ typedef struct {
 typedef struct {
     char *buffStart;
     char *buff;
+    uint8_t maxLength;
     uint8_t totalSeek;
     twoByteChar_t twoByteChar[CUSTOM_ELEMENTS_PARTS];
 } osdCustomElementScreenBuffer_t;
 
 PG_DECLARE_ARRAY(osdCustomElement_t, MAX_CUSTOM_ELEMENTS, osdCustomElements);
 
-void customElementDrawElement(displayPort_t *osdDisplayPort, char *buff, uint8_t customElementIndex, uint8_t x, uint8_t y);
+void customElementDrawElement(displayPort_t *osdDisplayPort, char *buff, size_t buffSize, uint8_t customElementIndex, uint8_t x, uint8_t y);
 uint8_t customElementLength(uint8_t customElementIndex);
