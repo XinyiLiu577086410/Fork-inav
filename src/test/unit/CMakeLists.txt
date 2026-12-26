@@ -28,6 +28,10 @@ set_property(SOURCE compass_orientation_unittest.cc PROPERTY depends
     "common/maths.c" "sensors/compass_orientation.c")
 set_property(SOURCE compass_orientation_unittest.cc PROPERTY definitions USE_MAG USE_MAG_CALIBRATION_ORIENTATION)
 
+set_property(SOURCE failsafe_gps_fix_estimation_unittest.cc PROPERTY depends
+    "flight/failsafe.c")
+set_property(SOURCE failsafe_gps_fix_estimation_unittest.cc PROPERTY definitions USE_GPS_FIX_ESTIMATION)
+
 set_property(SOURCE flight_imu_unittest.cc PROPERTY depends     "build/debug.c"
     "common/maths.c" "common/calibration.c" "common/filter.c"
     "drivers/accgyro/accgyro_fake.c" "flight/imu.c" "sensors/boardalignment.c"
