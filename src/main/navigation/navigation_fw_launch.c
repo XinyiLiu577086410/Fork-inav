@@ -125,6 +125,18 @@ typedef struct fixedWingLaunchData_s {
 static EXTENDED_FASTRAM fixedWingLaunchData_t fwLaunch;
 static bool idleMotorAboutToStart;
 static timeUs_t forwardAccelHighTimeUs;
+static timeUs_t wiggleTimeUs;
+static timeUs_t wigglesTimeUs;
+static int8_t wiggleStageOne;
+static uint8_t wiggleCount;
+
+static void resetIdleWakeWiggleState(void)
+{
+    wiggleTimeUs = 0;
+    wigglesTimeUs = 0;
+    wiggleStageOne = 0;
+    wiggleCount = 0;
+}
 
 static const fixedWingLaunchStateDescriptor_t launchStateMachine[FW_LAUNCH_STATE_COUNT] = {
 
@@ -258,42 +270,44 @@ static void applyThrottleIdleLogic(bool forceMixerIdle)
     }
 }
 
-static bool hasIdleWakeWiggleSucceeded(timeUs_t currentTimeUs) {
-    static timeMs_t wiggleTime = 0;
-    static timeMs_t wigglesTime = 0;
-    static int8_t   wiggleStageOne = 0;
-    static uint8_t  wiggleCount = 0;
-    const bool      isAircraftWithinLaunchAngle = (calculateCosTiltAngle() >= cos_approx(DEGREES_TO_RADIANS(navConfig()->fw.launch_max_angle)));
-    const uint8_t   wiggleStrength = (navConfig()->fw.launch_wiggle_wake_idle == 1) ? 50 : 40;
-    int8_t wiggleDirection = 0;
-    int16_t yawRate = (int16_t)(gyroRateDps(YAW) * (4 / 16.4));
+STATIC_UNIT_TESTED bool hasIdleWakeWiggleSucceeded(timeUs_t currentTimeUs)
+{
+    if (navConfig()->fw.launch_wiggle_wake_idle == 0) {
+        resetIdleWakeWiggleState();
+        return false;
+    }
 
-    // Check to see if yaw rate has exceeded 50 dps. If so proceed to the next stage or continue to idle
+    // Expire stale wiggle state before evaluating the new sample
+    if (
+        ((wiggleStageOne != 0) && (cmpTimeUs(currentTimeUs, wiggleTimeUs) > MS2US(100))) ||
+        ((wiggleCount != 0) && (cmpTimeUs(currentTimeUs, wigglesTimeUs) > MS2US(500)))
+    ) {
+        resetIdleWakeWiggleState();
+    }
+
+    const bool isAircraftWithinLaunchAngle = (calculateCosTiltAngle() >= cos_approx(DEGREES_TO_RADIANS(navConfig()->fw.launch_max_angle)));
+    const uint8_t wiggleStrength = (navConfig()->fw.launch_wiggle_wake_idle == 1) ? 50 : 40;
+    const int16_t yawRate = gyroRateDps(YAW);
+
+    // Check to see if yaw rate has exceeded threshold (50 dps for 1 wiggle, 40 dps for 2 wiggles).
+    // gyroRateDps() already returns degrees per second.
     if ((yawRate < -wiggleStrength || yawRate > wiggleStrength) && isAircraftWithinLaunchAngle) {
-        wiggleDirection = (yawRate > 0) ? 1 : -1;
+        const int8_t wiggleDirection = (yawRate > 0) ? 1 : -1;
 
         if (wiggleStageOne == 0) {
             wiggleStageOne = wiggleDirection;
-            wigglesTime = US2MS(currentTimeUs);
+            wigglesTimeUs = currentTimeUs;
         } else if (wiggleStageOne != wiggleDirection) {
             wiggleStageOne = 0;
             wiggleCount++;
 
-            if (wiggleCount == navConfig()->fw.launch_wiggle_wake_idle) {
+            if (wiggleCount >= navConfig()->fw.launch_wiggle_wake_idle) {
+                resetIdleWakeWiggleState();
                 return true;
             }
         }
 
-        wiggleTime = US2MS(currentTimeUs);
-    }
-
-    // If time between wiggle stages is > 100ms, or the time between two wiggles is > 1s. Reset the wiggle
-    if (
-        ((wiggleStageOne != 0) && (US2MS(currentTimeUs) > (wiggleTime + 100))) ||
-        ((wiggleCount != 0) && (US2MS(currentTimeUs) > (wigglesTime + 500)))
-    ) {
-        wiggleStageOne = 0;
-        wiggleCount = 0;
+        wiggleTimeUs = currentTimeUs;
     }
 
     return false;
@@ -358,6 +372,7 @@ static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_WAIT_THROTTLE(timeUs
 
 static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_IDLE_WIGGLE_WAIT(timeUs_t currentTimeUs) {
     if (throttleStickIsLow()) {
+        resetIdleWakeWiggleState();
         return FW_LAUNCH_EVENT_THROTTLE_LOW; // go back to FW_LAUNCH_STATE_WAIT_THROTTLE
     }
 
@@ -378,6 +393,7 @@ static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_IDLE_WIGGLE_WAIT(tim
 static fixedWingLaunchEvent_t fwLaunchState_FW_LAUNCH_STATE_IDLE_MOTOR_DELAY(timeUs_t currentTimeUs)
 {
     if (throttleStickIsLow()) {
+        resetIdleWakeWiggleState();
         return FW_LAUNCH_EVENT_THROTTLE_LOW; // go back to FW_LAUNCH_STATE_WAIT_THROTTLE
     }
 
@@ -606,6 +622,7 @@ void applyFixedWingLaunchController(timeUs_t currentTimeUs)
 void resetFixedWingLaunchController(timeUs_t currentTimeUs)
 {
     forwardAccelHighTimeUs = 0;
+    resetIdleWakeWiggleState();
 
     if (navConfig()->fw.launch_manual_throttle) {
         // no detection or motor control required with manual launch throttle
@@ -628,6 +645,7 @@ uint8_t fixedWingLaunchStatus(void)
 
 void abortFixedWingLaunch(void)
 {
+    resetIdleWakeWiggleState();
     setCurrentState(FW_LAUNCH_STATE_ABORTED, 0);
     DISABLE_FLIGHT_MODE(NAV_LAUNCH_MODE);
 }
