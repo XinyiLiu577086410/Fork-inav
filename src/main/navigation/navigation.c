@@ -3194,9 +3194,11 @@ static navigationFSMEvent_t navOnEnteringState_NAV_STATE_WAYPOINT_IN_PROGRESS(na
                     tmpWaypoint.x = posControl.activeWaypoint.pos.x;
                     tmpWaypoint.y = posControl.activeWaypoint.pos.y;
                     /* Use linear climb/descent between WPs arriving at WP altitude when within 10% of total distance to WP */
-                    const float interpolatedAltitude = scaleRangef(constrainf(posControl.wpDistance, 0.1f * posControl.wpInitialDistance, posControl.wpInitialDistance),
-                                                                    posControl.wpInitialDistance, 0.1f * posControl.wpInitialDistance,
-                                                                    posControl.wpInitialAltitude, posControl.activeWaypoint.pos.z);
+                    const float interpolatedAltitude = (posControl.wpInitialDistance > 0.0f)
+                        ? scaleRangef(constrainf(posControl.wpDistance, 0.1f * posControl.wpInitialDistance, posControl.wpInitialDistance),
+                                      posControl.wpInitialDistance, 0.1f * posControl.wpInitialDistance,
+                                      posControl.wpInitialAltitude, posControl.activeWaypoint.pos.z)
+                        : posControl.activeWaypoint.pos.z;
                     tmpWaypoint.z = navMissionMultirotorWaypointAltitudeTarget(
                         STATE(MULTIROTOR),
                         posControl.wpAltitudeEnforceActive,
@@ -3927,9 +3929,11 @@ static navigationFSMEvent_t navOnEnteringState_NAV_STATE_FW_LANDING_APPROACH(nav
     fpVector3_t tmpWaypoint;
     tmpWaypoint.x = posControl.activeWaypoint.pos.x;
     tmpWaypoint.y = posControl.activeWaypoint.pos.y;
-    tmpWaypoint.z = scaleRangef(constrainf(posControl.wpDistance, posControl.wpInitialDistance / 10.0f, posControl.wpInitialDistance),
-        posControl.wpInitialDistance, posControl.wpInitialDistance / 10.0f,
-        posControl.wpInitialAltitude, posControl.activeWaypoint.pos.z);
+    tmpWaypoint.z = (posControl.wpInitialDistance > 0.0f)
+        ? scaleRangef(constrainf(posControl.wpDistance, posControl.wpInitialDistance / 10.0f, posControl.wpInitialDistance),
+                      posControl.wpInitialDistance, posControl.wpInitialDistance / 10.0f,
+                      posControl.wpInitialAltitude, posControl.activeWaypoint.pos.z)
+        : posControl.activeWaypoint.pos.z;
     setDesiredPosition(&tmpWaypoint, 0, NAV_POS_UPDATE_XY | NAV_POS_UPDATE_Z | NAV_POS_UPDATE_BEARING);
 
     return NAV_FSM_EVENT_NONE;

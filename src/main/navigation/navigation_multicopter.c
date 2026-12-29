@@ -789,17 +789,24 @@ static void updatePositionAccelController_MC(timeDelta_t deltaMicros, float maxA
         multicopterPosXyCoefficients.breakingBoostFactor > 0.0f) {
 
         //Scale boost factor according to speed
-        const float boostFactor = constrainf(
-            scaleRangef(
-                posControl.actualState.velXY,
-                navConfig()->mc.braking_boost_speed_threshold,
-                navConfig()->general.max_manual_speed,
+        float boostFactor;
+        if (navConfig()->general.max_manual_speed > navConfig()->mc.braking_boost_speed_threshold) {
+            boostFactor = constrainf(
+                scaleRangef(
+                    posControl.actualState.velXY,
+                    navConfig()->mc.braking_boost_speed_threshold,
+                    navConfig()->general.max_manual_speed,
+                    0.0f,
+                    multicopterPosXyCoefficients.breakingBoostFactor
+                ),
                 0.0f,
                 multicopterPosXyCoefficients.breakingBoostFactor
-            ),
-            0.0f,
-            multicopterPosXyCoefficients.breakingBoostFactor
-        );
+            );
+        } else {
+            boostFactor = (posControl.actualState.velXY >= navConfig()->mc.braking_boost_speed_threshold)
+                ? multicopterPosXyCoefficients.breakingBoostFactor
+                : 0.0f;
+        }
 
         //Boost required acceleration for harder braking
         newAccelX = newAccelX * (1.0f + boostFactor);

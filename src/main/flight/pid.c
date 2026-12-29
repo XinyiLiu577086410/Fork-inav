@@ -835,13 +835,15 @@ static float computeAutoTransitionTargetPidLevelTarget(const pidProfile_t *targe
 #else
         if (FLIGHT_MODE(ANGLE_MODE) && !navigationIsControllingThrottle()) {
 #endif
-            angleTarget += scaleRange(
-                MAX(0, currentBatteryProfile->nav.fw.cruise_throttle - rcCommand[THROTTLE]),
-                0,
-                currentBatteryProfile->nav.fw.cruise_throttle - PWM_RANGE_MIN,
-                0,
-                navConfig()->fw.minThrottleDownPitchAngle
-            );
+            if (currentBatteryProfile->nav.fw.cruise_throttle > PWM_RANGE_MIN) {
+                angleTarget += scaleRange(
+                    MAX(0, currentBatteryProfile->nav.fw.cruise_throttle - rcCommand[THROTTLE]),
+                    0,
+                    currentBatteryProfile->nav.fw.cruise_throttle - PWM_RANGE_MIN,
+                    0,
+                    navConfig()->fw.minThrottleDownPitchAngle
+                );
+            }
         }
 
         angleTarget -= DEGREES_TO_DECIDEGREES(targetPidProfile->fixedWingLevelTrim);
@@ -1514,7 +1516,9 @@ static float computePidLevelTarget(flight_dynamics_index_t axis) {
 #else
         if (axis == FD_PITCH && FLIGHT_MODE(ANGLE_MODE) && !navigationIsControllingThrottle()) {
 #endif
-            angleTarget += scaleRange(MAX(0, currentBatteryProfile->nav.fw.cruise_throttle - rcCommand[THROTTLE]), 0, currentBatteryProfile->nav.fw.cruise_throttle - PWM_RANGE_MIN, 0, navConfig()->fw.minThrottleDownPitchAngle);
+            if (currentBatteryProfile->nav.fw.cruise_throttle > PWM_RANGE_MIN) {
+                angleTarget += scaleRange(MAX(0, currentBatteryProfile->nav.fw.cruise_throttle - rcCommand[THROTTLE]), 0, currentBatteryProfile->nav.fw.cruise_throttle - PWM_RANGE_MIN, 0, navConfig()->fw.minThrottleDownPitchAngle);
+            }
         }
 
         //PITCH trim applied by a AutoLevel flight mode and manual pitch trimming
