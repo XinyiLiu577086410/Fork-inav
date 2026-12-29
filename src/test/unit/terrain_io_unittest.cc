@@ -51,6 +51,7 @@ struct MockEnv {
     int sdAccessReleaseCount = 0;
     bool fileEof = false;
     bool failCardOnNextRead = false;
+    bool deferFcloseCallback = false;
     timeMs_t nowMs = 1000;
 
     gridBlock_t *pendingBlock = nullptr;
@@ -183,7 +184,9 @@ bool afatfs_fclose(afatfsFilePtr_t file, afatfsCallback_t callback)
 {
     (void)file;
     gEnv.fcloseCalls++;
-    callback();
+    if (!gEnv.deferFcloseCallback) {
+        callback();
+    }
     return true;
 }
 
@@ -371,6 +374,107 @@ TEST_F(TerrainIoWatchdogTest, TransientZeroReadsAfterPartialSectorReadStillSucce
     EXPECT_FALSE(testTerrainIoGetState()->sdAccessHeld);
     EXPECT_FALSE(gEnv.sdAccessCurrentlyHeld);
     EXPECT_NE(testTerrainIoGetState()->datFile, nullptr);
+}
+
+TEST_F(TerrainIoWatchdogTest, HardFailureOnSdRemovalDuringReadInvalidatesGridBlock)
+{
+    advanceToReadState();
+    ASSERT_EQ(gEnv.lastSetStatus, GRID_CACHE_READING);
+    ASSERT_NE(testTerrainIoGetState()->gridBlock, nullptr);
+
+    // Simulate SD card removal while a block is actively in GRID_CACHE_READING
+    gEnv.sdInserted = false;
+    const int releasesBefore = gEnv.sdAccessReleaseCount;
+
+    loadGridToCacheTask(1000);
+    EXPECT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_FAILURE);
+    EXPECT_TRUE(isTerrainIoFailure());
+    EXPECT_EQ(testTerrainIoGetState()->gridBlock, nullptr);
+    EXPECT_EQ(gEnv.lastSetStatus, GRID_CACHE_INVALID);
+    EXPECT_FALSE(testTerrainIoGetState()->sdAccessHeld);
+    EXPECT_FALSE(gEnv.sdAccessCurrentlyHeld);
+    EXPECT_GT(gEnv.sdAccessReleaseCount, releasesBefore);
+}
+
+TEST_F(TerrainIoWatchdogTest, HardFailureOnUnexpectedCallbackInvalidatesGridBlock)
+{
+    advanceToReadState();
+    ASSERT_EQ(gEnv.lastSetStatus, GRID_CACHE_READING);
+    ASSERT_NE(testTerrainIoGetState()->gridBlock, nullptr);
+
+    // Unexpected open callback while in TERRAIN_IO_READ triggers hardFailure()
+    terrainIoOpenedFileCallback(nullptr);
+    EXPECT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_FAILURE);
+    EXPECT_TRUE(isTerrainIoFailure());
+    EXPECT_EQ(testTerrainIoGetState()->gridBlock, nullptr);
+    EXPECT_EQ(gEnv.lastSetStatus, GRID_CACHE_INVALID);
+    EXPECT_FALSE(testTerrainIoGetState()->sdAccessHeld);
+    EXPECT_FALSE(gEnv.sdAccessCurrentlyHeld);
+}
+
+TEST_F(TerrainIoWatchdogTest, ClosePendingTimeoutTriggersHardFailureAndReleasesSdAccess)
+{
+    // Drive into TERRAIN_IO_CLOSE via zero-read watchdog while SD access is held
+    gEnv.freadPlanLen = 0;
+    advanceToReadState();
+
+    for (uint32_t i = 0; i <= kZeroReadThreshold; i++) {
+        loadGridToCacheTask(1000);
+    }
+    ASSERT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_CLOSE);
+    ASSERT_TRUE(testTerrainIoGetState()->sdAccessHeld);
+    ASSERT_TRUE(gEnv.sdAccessCurrentlyHeld);
+
+    // Stall afatfs_fclose() callback indefinitely
+    gEnv.deferFcloseCallback = true;
+    const timeUs_t closeStartUs = 2000000;
+    loadGridToCacheTask(closeStartUs);
+    EXPECT_EQ(gEnv.fcloseCalls, 1);
+    EXPECT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_CLOSE_PENDING);
+    EXPECT_TRUE(testTerrainIoGetState()->sdAccessHeld);
+
+    // At exact timeout boundary, still waiting
+    loadGridToCacheTask(closeStartUs + TERRAIN_IO_CLOSE_TIMEOUT_US);
+    EXPECT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_CLOSE_PENDING);
+    EXPECT_FALSE(isTerrainIoFailure());
+
+    // Past timeout boundary -> hardFailure() releases SD lock
+    const int releasesBeforeTimeout = gEnv.sdAccessReleaseCount;
+    loadGridToCacheTask(closeStartUs + TERRAIN_IO_CLOSE_TIMEOUT_US + 1);
+    EXPECT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_FAILURE);
+    EXPECT_TRUE(isTerrainIoFailure());
+    EXPECT_FALSE(testTerrainIoGetState()->sdAccessHeld);
+    EXPECT_FALSE(gEnv.sdAccessCurrentlyHeld);
+    EXPECT_GT(gEnv.sdAccessReleaseCount, releasesBeforeTimeout);
+
+    // Late close callback after hardFailure() is ignored safely
+    terrainIoClosedFileCallback();
+    EXPECT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_FAILURE);
+}
+
+TEST_F(TerrainIoWatchdogTest, ClosePendingCompletingBeforeTimeoutResetsCleanly)
+{
+    gEnv.freadPlanLen = 0;
+    advanceToReadState();
+
+    for (uint32_t i = 0; i <= kZeroReadThreshold; i++) {
+        loadGridToCacheTask(1000);
+    }
+    ASSERT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_CLOSE);
+
+    gEnv.deferFcloseCallback = true;
+    const timeUs_t closeStartUs = 5000000;
+    loadGridToCacheTask(closeStartUs);
+    EXPECT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_CLOSE_PENDING);
+
+    loadGridToCacheTask(closeStartUs + TERRAIN_IO_CLOSE_TIMEOUT_US / 2);
+    EXPECT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_CLOSE_PENDING);
+
+    terrainIoClosedFileCallback();
+    EXPECT_EQ(testTerrainIoGetState()->status, TERRAIN_IO_IDLE);
+    EXPECT_FALSE(isTerrainIoFailure());
+    EXPECT_FALSE(testTerrainIoGetState()->sdAccessHeld);
+    EXPECT_FALSE(gEnv.sdAccessCurrentlyHeld);
 }
 
 } // namespace

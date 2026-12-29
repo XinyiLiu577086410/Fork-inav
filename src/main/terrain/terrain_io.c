@@ -98,6 +98,9 @@ static void releaseSdAccess(void)
  */
 static void hardFailure(void)
 {
+    if (terrainIoState.gridBlock != NULL) {
+        setGridStatus(terrainIoState.gridBlock, GRID_CACHE_INVALID);
+    }
     terrainIoState.datFile = NULL;
     terrainIoState.status = TERRAIN_IO_FAILURE;
     terrainIoState.gridBlock = NULL;
@@ -116,6 +119,7 @@ static void resetStateMachine(void)
     terrainIoState.bytesRead = 0;
     terrainIoState.readsZeroBytesCount = 0;
     terrainIoState.openFileStartTimeMs = 0;
+    terrainIoState.closeFileStartTimeUs = 0;
 
     LOG_DEBUG(TERRAIN, "TERRAIN RESET STATE -> IDLE");
     releaseSdAccess();
@@ -248,8 +252,6 @@ void terrainIoClosedFileCallback(void)
  */
 void loadGridToCacheTask(timeUs_t currentTimeUs)
 {
-    UNUSED(currentTimeUs);
-
     if(terrainIoState.status == TERRAIN_IO_FAILURE){
         //LOG_DEBUG(TERRAIN, "TERRAIN IO FAILURE");
         return;
@@ -552,9 +554,18 @@ void loadGridToCacheTask(timeUs_t currentTimeUs)
         }
         LOG_DEBUG(TERRAIN, "TERRAIN CLOSE -> CLOSE_PENDING");
         terrainIoState.status = TERRAIN_IO_CLOSE_PENDING;
+        terrainIoState.closeFileStartTimeUs = currentTimeUs;
         if(!afatfs_fclose(terrainIoState.datFile, terrainIoClosedFileCallback)){
             LOG_DEBUG(TERRAIN, "TERRAIN CLOSE ERROR, RESET STATE");
             resetStateMachine();
+        }
+        return;
+    }
+
+    if(terrainIoState.status == TERRAIN_IO_CLOSE_PENDING){
+        if(cmpTimeUs(currentTimeUs, terrainIoState.closeFileStartTimeUs) > TERRAIN_IO_CLOSE_TIMEOUT_US){
+            LOG_DEBUG(TERRAIN, "TERRAIN CLOSE_PENDING TIMEOUT, HARD FAILURE");
+            hardFailure();
         }
         return;
     }

@@ -30,6 +30,7 @@
 #define TERRAIN_IO_TASK_RATE_HZ 50
 #define TERRAIN_IO_MAX_FILE_OPEN_STATUS 4 //supposed max 4 files opened for a single flight
 #define TERRAIN_IO_KEEP_OPEN_IDLE_MS 60000 //close the kept-open .DAT file after this long without any block read
+#define TERRAIN_IO_CLOSE_TIMEOUT_US 5000000 //hard-fail if afatfs_fclose callback never arrives
 
 #define TERRAIN_GRID_BLOCK_SIZE_SD_CARD 2048
 
@@ -71,6 +72,7 @@ typedef struct {
     uint16_t expectedIdxX; //grid_idx of the block being read, stashed before the direct read overwrites the destination
     uint16_t expectedIdxY;
     timeMs_t openFileStartTimeMs;
+    timeUs_t closeFileStartTimeUs;
     int8_t openFileLatDegrees; //tile of the currently open datFile, valid only while datFile != NULL
     int16_t openFileLonDegrees;
     timeMs_t lastReadActivityMs; //last time a block was read from datFile, used for the keep-open idle timeout
