@@ -485,7 +485,7 @@ void batteryUpdate(timeUs_t timeDelta)
             batteryCellCount = currentBatteryProfile->cells;
         } else if (currentBatteryProfile->cells > 0)
             batteryCellCount = currentBatteryProfile->cells;
-        else {
+        else if (currentBatteryProfile->voltage.cellDetect > 0) {
             batteryCellCount = (vbat / currentBatteryProfile->voltage.cellDetect) + 1;
             // Assume there are no 7S, 9S and 11S batteries so round up to 8S, 10S and 12S respectively
             if (batteryCellCount == 7 || batteryCellCount == 9 || batteryCellCount == 11) {
@@ -950,8 +950,11 @@ uint8_t calculateBatteryPercentage(void)
     if (batteryFullWhenPluggedIn && isAmperageConfigured() && (currentBatteryProfile->capacity.value > 0) && (currentBatteryProfile->capacity.critical > 0)) {
         uint32_t capacityDiffBetweenFullAndEmpty = currentBatteryProfile->capacity.value - currentBatteryProfile->capacity.critical;
         return constrain(batteryRemainingCapacity * 100 / capacityDiffBetweenFullAndEmpty, 0, 100);
-    } else
+    } else if (batteryFullVoltage > batteryCriticalVoltage) {
         return constrain((getBatteryVoltage() - batteryCriticalVoltage) * 100L / (batteryFullVoltage - batteryCriticalVoltage), 0, 100);
+    } else {
+        return 0;
+    }
 }
 
 void batteryDisableProfileAutoswitch(void) {

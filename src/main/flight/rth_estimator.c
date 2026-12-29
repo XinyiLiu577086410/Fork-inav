@@ -79,7 +79,10 @@ static int8_t RTHInitialAltitudeChangePitchAngle(float altitudeChange) {
 static float estimatePitchPower(float pitch) {
     int16_t altitudeChangeThrottle = (int16_t)pitch * currentBatteryProfile->nav.fw.pitch_to_throttle;
     altitudeChangeThrottle = constrain(altitudeChangeThrottle, currentBatteryProfile->nav.fw.min_throttle, currentBatteryProfile->nav.fw.max_throttle);
-    const float altitudeChangeThrToCruiseThrRatio = (float)(altitudeChangeThrottle - getThrottleIdleValue()) / (currentBatteryProfile->nav.fw.cruise_throttle - getThrottleIdleValue());
+    const int throttleIdle = getThrottleIdleValue();
+    const float altitudeChangeThrToCruiseThrRatio = (currentBatteryProfile->nav.fw.cruise_throttle > throttleIdle)
+        ? (float)(altitudeChangeThrottle - throttleIdle) / (currentBatteryProfile->nav.fw.cruise_throttle - throttleIdle)
+        : 0.0f;
     return (float)heatLossesCompensatedPower(batteryMetersConfig()->idle_power + batteryMetersConfig()->cruise_power * altitudeChangeThrToCruiseThrRatio) / 100;
 }
 
