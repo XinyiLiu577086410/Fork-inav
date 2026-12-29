@@ -57,7 +57,7 @@ static void CRC16(uint8_t value)
 {
     uint8_t i;
 
-    crc = crc ^ (int16_t)value << 8;
+    crc = crc ^ ((uint16_t)value << 8);
     for (i = 0; i < 8; i++) {
     if (crc & 0x8000)
         crc = (crc << 1) ^ CRC_POLYNOME;
@@ -89,21 +89,29 @@ static void sumdDataReceive(uint16_t c, void *rxCallbackData)
         else
         {
             sumdFrameDone = false; // lazy main loop didnt fetch the stuff
+            sumdChannelCount = 0;
             crc = 0;
         }
     }
-    if (sumdIndex == 2)
+    if (sumdIndex == 2) {
+        if (c == 0 || c > SUMD_MAX_CHANNEL) {
+            sumdChannelCount = 0;
+            sumdIndex = 0;
+            return;
+        }
         sumdChannelCount = (uint8_t)c;
+    }
     if (sumdIndex < SUMD_BUFFSIZE)
         sumd[sumdIndex] = (uint8_t)c;
     sumdIndex++;
     if (sumdIndex < sumdChannelCount * 2 + 4)
         CRC16((uint8_t)c);
-    else
-        if (sumdIndex == sumdChannelCount * 2 + 5) {
-            sumdIndex = 0;
-            sumdFrameDone = true;
-        }
+    else if (sumdIndex == sumdChannelCount * 2 + 5) {
+        sumdIndex = 0;
+        sumdFrameDone = true;
+    } else if (sumdIndex >= SUMD_BUFFSIZE) {
+        sumdIndex = 0;
+    }
 }
 
 #define SUMD_OFFSET_CHANNEL_1_HIGH 3
@@ -128,9 +136,14 @@ static uint8_t sumdFrameStatus(rxRuntimeConfig_t *rxRuntimeConfig)
 
     sumdFrameDone = false;
 
+    const uint8_t channelCount = sumdChannelCount;
+    if (channelCount == 0 || channelCount > SUMD_MAX_CHANNEL) {
+        return frameStatus;
+    }
+
     // verify CRC
-    if (crc != ((sumd[SUMD_BYTES_PER_CHANNEL * sumdChannelCount + SUMD_OFFSET_CHANNEL_1_HIGH] << 8) |
-            (sumd[SUMD_BYTES_PER_CHANNEL * sumdChannelCount + SUMD_OFFSET_CHANNEL_1_LOW])))
+    if (crc != ((sumd[SUMD_BYTES_PER_CHANNEL * channelCount + SUMD_OFFSET_CHANNEL_1_HIGH] << 8) |
+            (sumd[SUMD_BYTES_PER_CHANNEL * channelCount + SUMD_OFFSET_CHANNEL_1_LOW])))
         return frameStatus;
 
     switch (sumd[1]) {
@@ -144,10 +157,7 @@ static uint8_t sumdFrameStatus(rxRuntimeConfig_t *rxRuntimeConfig)
             return frameStatus;
     }
 
-    if (sumdChannelCount > SUMD_MAX_CHANNEL)
-        sumdChannelCount = SUMD_MAX_CHANNEL;
-
-    for (channelIndex = 0; channelIndex < sumdChannelCount; channelIndex++) {
+    for (channelIndex = 0; channelIndex < channelCount; channelIndex++) {
         sumdChannels[channelIndex] = (
             (sumd[SUMD_BYTES_PER_CHANNEL * channelIndex + SUMD_OFFSET_CHANNEL_1_HIGH] << 8) |
             sumd[SUMD_BYTES_PER_CHANNEL * channelIndex + SUMD_OFFSET_CHANNEL_1_LOW]

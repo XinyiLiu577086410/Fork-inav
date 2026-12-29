@@ -66,6 +66,7 @@
 
 #define SRXL2_ID                       0xA6
 #define SRXL2_MAX_PACKET_LENGTH        80
+#define SRXL2_CRC_LENGTH               2
 #define SRXL2_DEVICE_ID_BROADCAST      0xFF
 
 #define SRXL2_FRAME_TIMEOUT_US         50000
@@ -127,6 +128,10 @@ uint8_t globalResult = 0;
 
 bool srxl2ProcessHandshake(const Srxl2Header* header)
 {
+    if (header->length < sizeof(Srxl2HandshakeFrame)) {
+        return false;
+    }
+
     const Srxl2HandshakeSubHeader* handshake = (Srxl2HandshakeSubHeader*)(header + 1);
     if (handshake->destinationDeviceId == Broadcast) {
         DEBUG_PRINTF("broadcast handshake from %x\r\n", handshake->sourceDeviceId);
@@ -150,7 +155,11 @@ bool srxl2ProcessHandshake(const Srxl2Header* header)
     DEBUG_PRINTF("FC handshake from %x\r\n", handshake->sourceDeviceId);
 
     Srxl2HandshakeFrame response = {
-        .header = *header,
+        .header = {
+            .id = header->id,
+            .packetType = header->packetType,
+            .length = sizeof(Srxl2HandshakeFrame)
+        },
         .payload = {
             handshake->destinationDeviceId,
             handshake->sourceDeviceId,
@@ -166,7 +175,13 @@ bool srxl2ProcessHandshake(const Srxl2Header* header)
     return true;
 }
 
-void srxl2ProcessChannelData(const Srxl2ChannelDataHeader* channelData, rxRuntimeConfig_t *rxRuntimeConfig) {
+bool srxl2ProcessChannelData(const Srxl2ChannelDataHeader* channelData, size_t channelDataBytes, rxRuntimeConfig_t *rxRuntimeConfig) {
+    const uint32_t maskAll = channelData->channelMask.u32;
+    const unsigned expectedChannels = (unsigned)__builtin_popcount(maskAll);
+    if (expectedChannels * sizeof(uint16_t) > channelDataBytes) {
+        return false;
+    }
+
     globalResult = RX_FRAME_COMPLETE;
 
     if (channelData->rssi >= 0) {
@@ -176,25 +191,35 @@ void srxl2ProcessChannelData(const Srxl2ChannelDataHeader* channelData, rxRuntim
     }
 
     //If receiver is in a connected state, and a packet is missed, the channel mask will be 0.
-    if (!channelData->channelMask.u32) {
+    if (!maskAll) {
         globalResult |= RX_FRAME_FAILSAFE;
-        return;
+        return true;
     }
 
     const uint16_t *frameChannels = (const uint16_t *) (channelData + 1);
-    uint32_t channelMask = channelData->channelMask.u32;
-    while (channelMask) {
-        unsigned idx = __builtin_ctz (channelMask);
-        uint32_t mask = 1 << idx;
-        rxRuntimeConfig->channelData[idx] = *frameChannels++;
+    const uint16_t *const frameChannelsEnd = frameChannels + (channelDataBytes / sizeof(uint16_t));
+    uint32_t channelMask = maskAll;
+    while (channelMask && frameChannels < frameChannelsEnd) {
+        unsigned idx = (unsigned)__builtin_ctz(channelMask);
+        uint32_t mask = 1U << idx;
+        if (idx < rxRuntimeConfig->channelCount) {
+            rxRuntimeConfig->channelData[idx] = *frameChannels;
+        }
+        frameChannels++;
         channelMask &= ~mask;
     }
 
-     DEBUG_PRINTF("channel data: %d %d %x\r\n", channelData_header->rssi, channelData_header->frameLosses, channelData_header->channelMask.u32);
+    DEBUG_PRINTF("channel data: %d %d %x\r\n", channelData->rssi, channelData->frameLosses, channelData->channelMask.u32);
+    return true;
 }
 
 bool srxl2ProcessControlData(const Srxl2Header* header, rxRuntimeConfig_t *rxRuntimeConfig)
 {
+    const size_t minControlDataLen = sizeof(Srxl2Header) + sizeof(Srxl2ControlDataSubHeader) + SRXL2_CRC_LENGTH;
+    if (header->length < minControlDataLen) {
+        return false;
+    }
+
     const Srxl2ControlDataSubHeader* controlData = (Srxl2ControlDataSubHeader*)(header + 1);
     const uint8_t ownId = (FlightController << 4) | unitId;
     if (controlData->replyId == ownId) {
@@ -203,9 +228,14 @@ bool srxl2ProcessControlData(const Srxl2Header* header, rxRuntimeConfig_t *rxRun
     }
 
     switch (controlData->command) {
-    case ChannelData:
-        srxl2ProcessChannelData((const Srxl2ChannelDataHeader *) (controlData + 1), rxRuntimeConfig);
-        break;
+    case ChannelData: {
+        const size_t minChannelDataLen = minControlDataLen + sizeof(Srxl2ChannelDataHeader);
+        if (header->length < minChannelDataLen) {
+            return false;
+        }
+        const size_t channelDataBytes = header->length - minChannelDataLen;
+        return srxl2ProcessChannelData((const Srxl2ChannelDataHeader *)(controlData + 1), channelDataBytes, rxRuntimeConfig);
+    }
 
     case FailsafeChannelData: {
         globalResult |= RX_FRAME_FAILSAFE;
@@ -215,6 +245,9 @@ bool srxl2ProcessControlData(const Srxl2Header* header, rxRuntimeConfig_t *rxRun
     } break;
 
     case VTXData: {
+        if (header->length < minControlDataLen + sizeof(Srxl2VtxData)) {
+            return false;
+        }
 #if defined(USE_SPEKTRUM_VTX_CONTROL) && defined(USE_VTX_COMMON)
         Srxl2VtxData *vtxData = (Srxl2VtxData*)(controlData + 1);
         DEBUG_PRINTF("vtx data\r\n");
@@ -226,7 +259,7 @@ bool srxl2ProcessControlData(const Srxl2Header* header, rxRuntimeConfig_t *rxRun
         DEBUG_PRINTF("vtx region: %x\r\n", vtxData->region);
         // Pack data as it was used before srxl2 to use existing functions.
         // Get the VTX control bytes in a frame
-        uint32_t vtxControl =   (0xE0 << 24) | (0xE0 << 8) |
+        uint32_t vtxControl =   (0xE0U << 24) | (0xE0U << 8) |
                                 ((vtxData->band & 0x07) << 21) |
                                 ((vtxData->channel & 0x0F) << 16) |
                                 ((vtxData->pit & 0x01) << 4) |
@@ -258,7 +291,10 @@ bool srxl2ProcessPacket(const Srxl2Header* header, rxRuntimeConfig_t *rxRuntimeC
 // @note assumes packet is fully there
 void srxl2Process(rxRuntimeConfig_t *rxRuntimeConfig)
 {
-    if (processBufferPtr->packet.header.id != SRXL2_ID || processBufferPtr->len != processBufferPtr->packet.header.length) {
+    if (processBufferPtr->len < sizeof(Srxl2Header) + SRXL2_CRC_LENGTH ||
+        processBufferPtr->len > SRXL2_MAX_PACKET_LENGTH ||
+        processBufferPtr->packet.header.id != SRXL2_ID ||
+        processBufferPtr->len != processBufferPtr->packet.header.length) {
         DEBUG_PRINTF("invalid header id: %x, or length: %x received vs %x expected \r\n", processBufferPtr->packet.header.id, processBufferPtr->len, processBufferPtr->packet.header.length);
         globalResult = RX_FRAME_DROPPED;
         return;

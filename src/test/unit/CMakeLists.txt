@@ -45,6 +45,14 @@ set_property(SOURCE rcdevice_unittest.cc PROPERTY depends
     "common/bitarray.c" "common/crc.c" "io/rcdevice.c" "io/rcdevice_cam.c"
     "fc/rc_modes.c" "common/maths.c")
 
+set_property(SOURCE rx_sumd_srxl2_bounds_unittest.cc PROPERTY depends
+    "common/crc.c" "common/maths.c" "common/streambuf.c")
+set_property(SOURCE rx_sumd_srxl2_bounds_unittest.cc PROPERTY extra_sources
+    "../test/unit/rx_sumd_access.c"
+    "../test/unit/rx_srxl2_access.c")
+set_property(SOURCE rx_sumd_srxl2_bounds_unittest.cc PROPERTY definitions
+    USE_SERIALRX_SUMD USE_SERIALRX_SRXL2)
+
 set_property(SOURCE sensor_gyro_unittest.cc PROPERTY depends
     "build/debug.c" "common/maths.c" "common/calibration.c" "common/filter.c"
     "drivers/accgyro/accgyro_fake.c" "sensors/gyro.c" "sensors/boardalignment.c")
