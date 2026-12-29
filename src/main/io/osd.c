@@ -1692,7 +1692,7 @@ static void osdDisplayNavPIDValues(uint8_t elemPosX, uint8_t elemPosY, const cha
 }
 
 static void osdDisplayAdjustableDecimalValue(uint8_t elemPosX, uint8_t elemPosY, const char *str, const uint8_t valueOffset, const float value, const uint8_t valueLength, const uint8_t maxDecimals, adjustmentFunction_e adjFunc) {
-    char buff[8];
+    char buff[9];
     textAttributes_t elemAttr;
     displayWrite(osdDisplayPort, elemPosX, elemPosY, str);
 
@@ -3932,13 +3932,13 @@ static bool osdDrawSingleElement(uint8_t item)
         {
             escSensorData_t * escSensor = escSensorGetData();
             bool escTemperatureValid = escSensor && escSensor->dataAge <= ESC_DATA_MAX_AGE;
-            osdDisplayTemperature(elemPosX, elemPosY, SYM_ESC_TEMP, NULL, escTemperatureValid, (escSensor->temperature)*10, osdConfig()->esc_temp_alarm_min, osdConfig()->esc_temp_alarm_max);
+            osdDisplayTemperature(elemPosX, elemPosY, SYM_ESC_TEMP, NULL, escTemperatureValid, escSensor ? (escSensor->temperature) * 10 : 0, osdConfig()->esc_temp_alarm_min, osdConfig()->esc_temp_alarm_max);
             return true;
         }
 #endif
     case OSD_TPA:
         {
-            char buff[4];
+            char buff[8];
             textAttributes_t attr;
 
             displayWrite(osdDisplayPort, elemPosX, elemPosY, "TPA");
@@ -5101,7 +5101,7 @@ uint8_t drawStat_MaximumPowerAndCurrent(uint8_t col, uint8_t row, uint8_t statVa
 
 uint8_t drawStat_UsedEnergy(uint8_t col, uint8_t row, uint8_t statValX)
 {
-    char    buff[12];
+    char    buff[24];
 
     if (osdDisplayIsHD()) {
         displayWrite(osdDisplayPort, col, row, "USED ENERGY FLT/TOT");
@@ -5129,7 +5129,7 @@ uint8_t drawStat_UsedEnergy(uint8_t col, uint8_t row, uint8_t statValX)
 uint8_t drawStat_AverageEfficiency(uint8_t col, uint8_t row, uint8_t statValX, bool forceMetric)
 {
     char buff[15];
-    char outBuff[15];
+    char outBuff[24];
     int32_t totalDistance = getTotalTravelDistance();
     bool moreThanAh = false;
     bool efficiencyValid = totalDistance >= 10000;
@@ -5478,16 +5478,14 @@ static void osdShowStats(bool isSinglePageStatsCompatible, uint8_t page)
             if (osdConfig()->stats_show_metric_efficiency && osdIsNotMetric() && feature(FEATURE_CURRENT_METER) && feature(FEATURE_GPS)) row = drawStat_AverageEfficiency(statNameX, row, statValuesX, true); // 1 row
 #if defined(USE_BLACKBOX) && defined(USE_SDCARD)
             if (feature(FEATURE_BLACKBOX)) {
-                char buff[12];
+                char buff[16];
                 displayWrite(osdDisplayPort, statNameX, row, "BLACKBOX FILE");
-
-                tfp_sprintf(buff, ": %u/%u", stats.min_sats, stats.max_sats);
 
                 int32_t logNumber = blackboxGetLogNumber();
                 if (logNumber >= 0) {
                     tfp_sprintf(buff, ": %05ld ", (long)logNumber);
                 } else {
-                    strcat(buff, ": INVALID");
+                    strcpy(buff, ": INVALID");
                 }
 
                 displayWrite(osdDisplayPort, statValuesX, row++, buff); // 1 row
@@ -6483,7 +6481,10 @@ textAttributes_t osdGetSystemMessage(char *buff, size_t buff_size, bool isCenter
                     invertedInfoMessage = OSD_MESSAGE_STR(OSD_MSG_UNABLE_ARM);
                     ADD_MSG(invertedInfoMessage);
                     // Show the reason for not arming
-                    ADD_MSG(osdArmingDisabledReasonMessage());
+                    const char *armingDisabledMsg = osdArmingDisabledReasonMessage();
+                    if (armingDisabledMsg) {
+                        ADD_MSG(armingDisabledMsg);
+                    }
                 }
             } else if (isWaypointListValid()) {
                 ADD_MSG(OSD_MESSAGE_STR(OSD_MSG_WP_MISSION_LOADED));

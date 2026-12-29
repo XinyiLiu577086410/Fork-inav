@@ -160,6 +160,16 @@ set_property(SOURCE canard_unittest.cc PROPERTY definitions USE_DRONECAN CANARD_
 set_property(SOURCE osd_unittest.cc PROPERTY depends "io/osd_utils.c" "io/displayport_msp_osd.c" "common/typeconversion.c")
 set_property(SOURCE osd_unittest.cc PROPERTY definitions OSD_UNIT_TEST USE_MSP_DISPLAYPORT)
 
+set_property(SOURCE osd_buffer_safety_unittest.cc PROPERTY depends
+    "io/osd_utils.c" "common/maths.c" "common/printf.c" "common/typeconversion.c"
+    "common/string_light.c" "common/streambuf.c" "common/bitarray.c"
+    "common/filter.c" "common/lulu.c" "common/olc.c")
+set_property(SOURCE osd_buffer_safety_unittest.cc PROPERTY extra_sources
+    "../test/unit/osd_buffer_safety_osd_access.c"
+    "../test/unit/osd_buffer_safety_dji_access.c")
+set_property(SOURCE osd_buffer_safety_unittest.cc PROPERTY definitions
+    USE_OSD USE_MSP_DISPLAYPORT USE_ESC_SENSOR USE_BLACKBOX USE_SDCARD USE_DJI_HD_OSD)
+
 set_property(SOURCE gps_ublox_unittest.cc PROPERTY depends "io/gps_ublox_utils.c")
 set_property(SOURCE gps_ublox_unittest.cc PROPERTY definitions GPS_UBLOX_UNIT_TEST)
 

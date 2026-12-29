@@ -995,8 +995,12 @@ static bool osdDJIFormatAdjustments(char *buff)
 }
 
 
-static bool djiFormatMessages(char *buff)
+static bool djiFormatMessages(char *buff, size_t buffSize)
 {
+    if (buff == NULL || buffSize == 0) {
+        return false;
+    }
+
     bool haveMessage = false;
     char messageBuf[MAX(SETTING_MAX_NAME_LENGTH, OSD_MESSAGE_LENGTH+1)];
     if (ARMING_FLAG(ARMED)) {
@@ -1084,7 +1088,8 @@ static bool djiFormatMessages(char *buff)
                 OSD_ALTERNATING_CHOICES(DJI_ALTERNATING_DURATION_SHORT / 2, 2) == 0) {
                 buff[0] = '\0';
             } else {
-                strcpy(buff, message);
+                strncpy(buff, message, buffSize - 1);
+                buff[buffSize - 1] = '\0';
             }
             haveMessage = true;
         }
@@ -1099,18 +1104,23 @@ static bool djiFormatMessages(char *buff)
                 for (int ii = 0; messageBuf[ii]; ii++) {
                     messageBuf[ii] = sl_toupper(messageBuf[ii]);
                 }
-                strcpy(buff, messageBuf);
+                strncpy(buff, messageBuf, buffSize - 1);
+                buff[buffSize - 1] = '\0';
             } else {
-                strcpy(buff, "ERR SETTING");
+                strncpy(buff, "ERR SETTING", buffSize - 1);
+                buff[buffSize - 1] = '\0';
                 // TEXT_ATTRIBUTES_ADD_INVERTED(elemAttr);
             }
         } else {
-            if (OSD_ALTERNATING_CHOICES(DJI_ALTERNATING_DURATION_SHORT, 2) == 0) {
-                strcpy(buff, "CANT ARM");
+            const char *msg = osdArmingDisabledReasonMessage();
+            if (OSD_ALTERNATING_CHOICES(DJI_ALTERNATING_DURATION_SHORT, 2) == 0 || !msg) {
+                strncpy(buff, "CANT ARM", buffSize - 1);
+                buff[buffSize - 1] = '\0';
                 // TEXT_ATTRIBUTES_ADD_INVERTED(elemAttr);
             } else {
                 // Show the reason for not arming
-                strcpy(buff, osdArmingDisabledReasonMessage());
+                strncpy(buff, msg, buffSize - 1);
+                buff[buffSize - 1] = '\0';
             }
         }
         haveMessage = true;
@@ -1123,7 +1133,7 @@ static void djiSerializeCraftNameOverride(sbuf_t *dst)
     char djibuf[DJI_CRAFT_NAME_LENGTH] = "\0";
     uint16_t *osdLayoutConfig = (uint16_t*)(osdLayoutsConfig()->item_pos[0]);
 
-    if (!(OSD_VISIBLE(osdLayoutConfig[OSD_MESSAGES]) && djiFormatMessages(djibuf))
+    if (!(OSD_VISIBLE(osdLayoutConfig[OSD_MESSAGES]) && djiFormatMessages(djibuf, sizeof(djibuf)))
         && !(djiOsdConfig()->useAdjustments && osdDJIFormatAdjustments(djibuf))) {
 
         DjiCraftNameElements_t activeElements[DJI_OSD_CN_MAX_ELEMENTS];
