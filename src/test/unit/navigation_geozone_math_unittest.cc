@@ -44,6 +44,10 @@ extern "C" {
     bool testCalcLineCircleIntersection(fpVector2_t *intersection1, fpVector2_t *intersection2, const fpVector2_t *startPos, const fpVector2_t *endPos, const fpVector2_t *circleCenter, const float radius);
     bool testCalcLineCylinderIntersection(fpVector3_t *intersection, float *distance, const fpVector3_t *startPos, const fpVector3_t *endPos, const fpVector3_t *circleCenter, const float radius, const float height, const bool inside);
     bool testCalcIntersectionLinePlane(fpVector3_t *result, const fpVector3_t *lineVector, const fpVector3_t *linePoint, const fpVector3_t *planeNormal, const fpVector3_t *planePoint);
+    bool testGeozoneGetActiveEnable(uint8_t idx);
+    bool testCheckPathPointOrSetAlt(fpVector3_t *pos);
+    int8_t testCalcRthCourse(fpVector3_t *waypoints, const fpVector3_t *point, fpVector3_t *target);
+    void testGenerateOffsetPolygon(fpVector2_t *verticesNew, fpVector2_t *verticesOld, const uint8_t numVertices, const float offset);
 }
 
 extern "C" {
@@ -315,6 +319,101 @@ TEST_F(GeozoneMathTest, CalcIntersectionLinePlaneLevelFlightReturnsFalseWithoutN
 
     EXPECT_FALSE(testCalcIntersectionLinePlane(&result, &lineVector, &linePoint, &planeNormal, &planePoint));
     EXPECT_TRUE(std::isfinite(result.x) && std::isfinite(result.y) && std::isfinite(result.z));
+}
+
+// Bug 4a: Exclusive zone with minAltitude > 0 and maxAltitude == 0 (unlimited -> INT32_MAX)
+// has isInfZone == false; checkPathPointOrSetAlt() and calcRthCourse() must not overflow INT32_MAX + 2*safeAlt
+TEST_F(GeozoneMathTest, UnlimitedCeilingWithMinAltDoesNotOverflowInPathAndRthCourse)
+{
+    // Exclusive circle centered at (5000, 0), radius 2000, minAlt = 2000 (20m), maxAlt = 0 (unlimited)
+    configureCircularZone(0, GEOZONE_TYPE_EXCLUSIVE, 2000, 0, false, 5000, 0, 2000);
+    posControl.actualState.abs.pos = { .x = 0.0f, .y = 0.0f, .z = 5000.0f };
+
+    testGeoZoneInit();
+    ASSERT_EQ(1u, testGeozoneGetActiveCount());
+    EXPECT_EQ(INT32_MAX, testGeozoneGetActiveMaxAlt(0));
+    EXPECT_FALSE(testGeozoneGetActiveIsInfZone(0));
+
+    // Inside the exclusive zone at 50m AGL, below minAlt=20m is blocked if minAlt - 2*safeAlt < 0 or allowed:
+    // Use minAlt = 500 and safeAltitudeDistance = 1000 so min = -1500 (outside/green) or set another zone to force checking maxAlt branch
+    geoZoneConfigMutable()->safeAltitudeDistance = 1000;
+    // Also add an overlapping exclusive zone covering alt <= 1000 so minAlt branch is not green and maxAlt branch is evaluated
+    configureCircularZone(1, GEOZONE_TYPE_EXCLUSIVE, -5000, 3000, false, 5000, 0, 2000);
+    testGeoZoneInit();
+    ASSERT_EQ(2u, testGeozoneGetActiveCount());
+
+    fpVector3_t pos = { .x = 5000.0f, .y = 0.0f, .z = 5000.0f };
+    // Must not trigger signed integer overflow UB and must not accept an overflowed negative altitude
+    EXPECT_FALSE(testCheckPathPointOrSetAlt(&pos));
+
+    // Exercise calcRthCourse() across the unlimited-ceiling zone with minAltitude > 0
+    fpVector3_t waypoints[MAX_VERTICES_IN_CONFIG] = {};
+    const fpVector3_t start = { .x = 0.0f, .y = 0.0f, .z = 5000.0f };
+    fpVector3_t target = { .x = 10000.0f, .y = 0.0f, .z = 5000.0f };
+    int8_t wpCount = testCalcRthCourse(waypoints, &start, &target);
+    EXPECT_GE(wpCount, -1);
+}
+
+// Bug 4b: Craft horizontally inside an inclusive circular zone but outside its altitude bounds
+// must not underflow (dist - radius) to ~4e9 and disable the inclusive zone in geoZoneInit()
+TEST_F(GeozoneMathTest, GeoZoneInitHorizontallyInsideInclusiveCircleOutsideAltDoesNotUnderflow)
+{
+    // Inclusive circle centered at (0, 0), radius 5000, altitude band [1000, 10000]
+    configureCircularZone(0, GEOZONE_TYPE_INCLUSIVE, 1000, 10000, false, 0, 0, 5000);
+    // Craft is horizontally inside the circle (dist = 100 < 5000) but on the ground (z = 0 < minAlt)
+    posControl.actualState.abs.pos = { .x = 100.0f, .y = 0.0f, .z = 0.0f };
+
+    testGeoZoneInit();
+
+    ASSERT_EQ(1u, testGeozoneGetActiveCount());
+    EXPECT_TRUE(testGeozoneGetActiveEnable(0));
+}
+
+// Bug 4c: generateOffsetPolygon() with collinear consecutive edges must initialize all vertices safely
+TEST_F(GeozoneMathTest, GenerateOffsetPolygonCollinearEdgesInitializesSafely)
+{
+    // Square with an extra collinear midpoint vertex along the bottom edge
+    fpVector2_t poly[5] = {
+        { .x = 0.0f, .y = 0.0f },
+        { .x = 500.0f, .y = 0.0f }, // collinear between (0,0) and (1000,0)
+        { .x = 1000.0f, .y = 0.0f },
+        { .x = 1000.0f, .y = 1000.0f },
+        { .x = 0.0f, .y = 1000.0f },
+    };
+
+    // Pre-fill output with NaN sentinels to catch any uninitialized writes
+    fpVector2_t out[5];
+    for (int i = 0; i < 5; i++) {
+        out[i].x = NAN;
+        out[i].y = NAN;
+    }
+
+    testGenerateOffsetPolygon(out, poly, 5, 100.0f);
+
+    for (int i = 0; i < 5; i++) {
+        EXPECT_TRUE(std::isfinite(out[i].x)) << "vertex " << i;
+        EXPECT_TRUE(std::isfinite(out[i].y)) << "vertex " << i;
+    }
+    // Collinear midpoint vertex (500, 0) offset by +100 along left normal of +x edge -> (500, 100)
+    EXPECT_NEAR(500.0f, out[1].x, 1e-2f);
+    EXPECT_NEAR(100.0f, out[1].y, 1e-2f);
+}
+
+// Bug 4d: geozoneResetVertices() with single vertex when vertexCount is already 0 must not underflow to 255
+TEST_F(GeozoneMathTest, GeozoneResetVerticesDoesNotUnderflowZeroVertexCount)
+{
+    geoZoneConfig_t *cfg = geoZonesConfigMutable(0);
+    cfg->shape = GEOZONE_SHAPE_POLYGON;
+    cfg->type = GEOZONE_TYPE_EXCLUSIVE;
+    cfg->vertexCount = 0; // Desynced / already zero
+
+    // Place a vertex entry belonging to zone 0, idx 0
+    ASSERT_TRUE(geozoneSetVertex(0, 0, 1000, 2000));
+    ASSERT_EQ(0u, geoZonesConfig(0)->vertexCount);
+
+    geozoneResetVertices(0, 0);
+
+    EXPECT_EQ(0u, geoZonesConfig(0)->vertexCount);
 }
 
 } // namespace

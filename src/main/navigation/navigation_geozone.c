@@ -237,8 +237,8 @@ void geozoneResetVertices(const int8_t zoneId, const int16_t idx)
                 break;
             }
         }
-        if (found) {
-            geoZonesConfigMutable(zoneId)->vertexCount--; 
+        if (found && geoZonesConfig(zoneId)->vertexCount > 0) {
+            geoZonesConfigMutable(zoneId)->vertexCount--;
         }
     }
 }
@@ -582,6 +582,9 @@ static void generateOffsetPolygon(fpVector2_t* verticesNew, fpVector2_t* vertice
 		if (calcLineLineIntersection(&intersect, &pcp1, &pcp2, &pcn1, &pcn2, false)) {
 			verticesNew[i].x = intersect.x;
 			verticesNew[i].y = intersect.y;
+		} else {
+			verticesNew[i].x = 0.5f * (pcp2.x + pcn1.x);
+			verticesNew[i].y = 0.5f * (pcp2.y + pcn1.y);
 		}
 		prev = current;
 	}
@@ -1094,8 +1097,9 @@ static bool checkPathPointOrSetAlt(fpVector3_t *pos)
                 }
             }
 
-            if (!zones[i]->isInfZone || zones[i]->config.maxAltitude < INT32_MAX) {
-                float max = zones[i]->config.maxAltitude + 2 * geoZoneConfig()->safeAltitudeDistance;
+            const int32_t altMargin = 2 * (int32_t)geoZoneConfig()->safeAltitudeDistance;
+            if (!zones[i]->isInfZone && zones[i]->config.maxAltitude < INT32_MAX - altMargin) {
+                float max = (float)zones[i]->config.maxAltitude + (float)altMargin;
                 if(isPosInGreenAlt(zones, zoneCount, max)) {
                     pos->z = max;
                     return true;
@@ -1159,10 +1163,11 @@ static int8_t calcRthCourse(fpVector3_t* waypoints, const fpVector3_t* point, fp
             zMin = activeGeoZones[i].config.minAltitude + 2 * geoZoneConfig()->safeAltitudeDistance;
         }
 
-        if (activeGeoZones[i].config.type == GEOZONE_TYPE_INCLUSIVE && (!activeGeoZones[i].isInfZone || activeGeoZones[i].config.maxAltitude < INT32_MAX)) {
-            zMax = activeGeoZones[i].config.maxAltitude - 2 * geoZoneConfig()->safeAltitudeDistance;
-        } else if (activeGeoZones[i].config.type == GEOZONE_TYPE_EXCLUSIVE && (!activeGeoZones[i].isInfZone || activeGeoZones[i].config.maxAltitude < INT32_MAX)) {
-            zMax = activeGeoZones[i].config.maxAltitude + 2 * geoZoneConfig()->safeAltitudeDistance;
+        const int32_t altMargin = 2 * (int32_t)geoZoneConfig()->safeAltitudeDistance;
+        if (activeGeoZones[i].config.type == GEOZONE_TYPE_INCLUSIVE && !activeGeoZones[i].isInfZone && activeGeoZones[i].config.maxAltitude < INT32_MAX) {
+            zMax = (float)activeGeoZones[i].config.maxAltitude - (float)altMargin;
+        } else if (activeGeoZones[i].config.type == GEOZONE_TYPE_EXCLUSIVE && !activeGeoZones[i].isInfZone && activeGeoZones[i].config.maxAltitude < INT32_MAX - altMargin) {
+            zMax = (float)activeGeoZones[i].config.maxAltitude + (float)altMargin;
         }
                 
         generateOffsetPolygon(safeZone, verticesZone, verticesZoneCount, offset);
@@ -1740,7 +1745,7 @@ static void geoZoneInit(void)
                 for (uint8_t j = 0; j < activeGeoZones[i].config.vertexCount; j++) {            
                     float dist = calculateDistance2(&pos2, &activeGeoZones[i].verticesLocal[j]);
                     if (activeGeoZones[i].config.shape == GEOZONE_SHAPE_CIRCULAR) {
-                        minDistanceToZone = dist - activeGeoZones[i].radius;
+                        minDistanceToZone = (dist > activeGeoZones[i].radius) ? (uint32_t)(dist - activeGeoZones[i].radius) : 0;
                         break;
                     }
 

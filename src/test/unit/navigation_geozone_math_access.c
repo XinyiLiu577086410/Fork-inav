@@ -90,3 +90,23 @@ bool testCalcIntersectionLinePlane(fpVector3_t *result, const fpVector3_t *lineV
 {
     return calcIntersectionLinePlane(result, lineVector, linePoint, planeNormal, planePoint);
 }
+
+bool testGeozoneGetActiveEnable(uint8_t idx)
+{
+    return activeGeoZones[idx].enable;
+}
+
+bool testCheckPathPointOrSetAlt(fpVector3_t *pos)
+{
+    return checkPathPointOrSetAlt(pos);
+}
+
+int8_t testCalcRthCourse(fpVector3_t *waypoints, const fpVector3_t *point, fpVector3_t *target)
+{
+    return calcRthCourse(waypoints, point, target);
+}
+
+void testGenerateOffsetPolygon(fpVector2_t *verticesNew, fpVector2_t *verticesOld, const uint8_t numVertices, const float offset)
+{
+    generateOffsetPolygon(verticesNew, verticesOld, numVertices, offset);
+}
