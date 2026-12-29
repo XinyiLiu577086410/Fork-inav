@@ -2037,19 +2037,28 @@ void geozoneUpdate(timeUs_t curentTimeUs)
 
 fpVector3_t *geozoneGetCurrentRthAvoidWaypoint(void)
 {
-    return &rthWaypoints[rthWaypointIndex];
+    const uint8_t maxCount = MIN(rthWaypointCount, (uint8_t)ARRAYLEN(rthWaypoints));
+    uint8_t idx = rthWaypointIndex;
+    if (maxCount == 0) {
+        idx = 0;
+    } else if (idx >= maxCount) {
+        idx = maxCount - 1;
+    }
+    return &rthWaypoints[idx];
 }
 
 void geozoneAdvanceRthAvoidWaypoint(void)
 {
-    if (rthWaypointIndex < rthWaypointCount) {
+    const uint8_t maxCount = MIN(rthWaypointCount, (uint8_t)ARRAYLEN(rthWaypoints));
+    if (maxCount > 0 && rthWaypointIndex + 1 < maxCount) {
         rthWaypointIndex++;
     }
 }
 
 bool geoZoneIsLastRthWaypoint(void)
 {
-    return rthWaypointIndex == rthWaypointCount - 1;
+    const uint8_t maxCount = MIN(rthWaypointCount, (uint8_t)ARRAYLEN(rthWaypoints));
+    return maxCount == 0 || rthWaypointIndex >= maxCount - 1;
 }
 
 void geozoneResetRTH(void)

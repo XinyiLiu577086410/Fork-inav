@@ -88,3 +88,20 @@ int testGeozoneGetActionState(void)
 {
     return (int)actionState;
 }
+
+void testGeozoneSetRthWaypointsState(uint8_t count, uint8_t index)
+{
+    rthWaypointCount = count;
+    rthWaypointIndex = index;
+    const uint8_t initCount = MIN(count, (uint8_t)ARRAYLEN(rthWaypoints));
+    for (uint8_t i = 0; i < initCount; i++) {
+        rthWaypoints[i].x = (float)(i + 1) * 10.0f;
+        rthWaypoints[i].y = (float)(i + 1) * 20.0f;
+        rthWaypoints[i].z = (float)(i + 1) * 30.0f;
+    }
+}
+
+uint8_t testGeozoneGetRthWaypointIndex(void)
+{
+    return rthWaypointIndex;
+}

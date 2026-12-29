@@ -43,6 +43,8 @@ extern "C" {
     void testPerformeFenceActionForActiveZone(uint8_t zoneIdx, fpVector3_t *intersection);
     uint8_t testGetZonesForPosLimited(uint8_t maxZones, const fpVector3_t *pos, bool ignoreAltitude);
     int testGeozoneGetActionState(void);
+    void testGeozoneSetRthWaypointsState(uint8_t count, uint8_t index);
+    uint8_t testGeozoneGetRthWaypointIndex(void);
 }
 
 static bool g_angleModeActive = false;
@@ -332,6 +334,51 @@ TEST_F(GeozoneBoundsTest, PerformeFenceActionWith63ZonesPlusSafeHomeDoesNotOverf
     // Also verify getZonesForPos() defensively caps output at maxZones
     EXPECT_EQ(10u, testGetZonesForPosLimited(10, &intersection, true));
     EXPECT_EQ(64u, testGetZonesForPosLimited(64, &intersection, true));
+}
+
+// Bug 16f.3: geozoneAdvanceRthAvoidWaypoint() and geozoneGetCurrentRthAvoidWaypoint()
+// must never advance rthWaypointIndex to rthWaypointCount (or >= MAX_RTH_WAYPOINTS)
+// and read rthWaypoints[] out of bounds under ASan/UBSan.
+TEST_F(GeozoneBoundsTest, RthAvoidWaypointAdvanceAndGetNeverReadOutOfBounds)
+{
+    const uint8_t maxRthWps = testGeozoneGetMaxRthWaypoints();
+    ASSERT_EQ(63u, maxRthWps);
+
+    // Fill all MAX_RTH_WAYPOINTS entries and advance well past the end
+    testGeozoneSetRthWaypointsState(maxRthWps, 0);
+    for (uint8_t step = 0; step < maxRthWps + 10; step++) {
+        fpVector3_t *wp = geozoneGetCurrentRthAvoidWaypoint();
+        ASSERT_NE(nullptr, wp);
+        // Dereference under ASan to prove pointer is strictly within rthWaypoints[0..62]
+        const uint8_t expectedIdx = (step < maxRthWps) ? step : (maxRthWps - 1);
+        EXPECT_FLOAT_EQ((float)(expectedIdx + 1) * 10.0f, wp->x);
+        EXPECT_FLOAT_EQ((float)(expectedIdx + 1) * 20.0f, wp->y);
+        EXPECT_FLOAT_EQ((float)(expectedIdx + 1) * 30.0f, wp->z);
+        EXPECT_EQ(step >= maxRthWps - 1, geoZoneIsLastRthWaypoint());
+        geozoneAdvanceRthAvoidWaypoint();
+    }
+    EXPECT_EQ(maxRthWps - 1, testGeozoneGetRthWaypointIndex());
+
+    // Direct defensive clamp test: rthWaypointIndex >= rthWaypointCount
+    testGeozoneSetRthWaypointsState(3, 3);
+    fpVector3_t *clampedSmall = geozoneGetCurrentRthAvoidWaypoint();
+    EXPECT_FLOAT_EQ(30.0f, clampedSmall->x);
+    EXPECT_TRUE(geoZoneIsLastRthWaypoint());
+
+    // Direct defensive clamp test: rthWaypointIndex >= MAX_RTH_WAYPOINTS
+    testGeozoneSetRthWaypointsState(maxRthWps, maxRthWps + 5);
+    fpVector3_t *clampedMax = geozoneGetCurrentRthAvoidWaypoint();
+    EXPECT_FLOAT_EQ((float)maxRthWps * 10.0f, clampedMax->x);
+    EXPECT_TRUE(geoZoneIsLastRthWaypoint());
+
+    // Empty waypoint list (rthWaypointCount == 0) must stay in bounds at index 0
+    testGeozoneSetRthWaypointsState(0, 0);
+    geozoneAdvanceRthAvoidWaypoint();
+    EXPECT_EQ(0u, testGeozoneGetRthWaypointIndex());
+    EXPECT_TRUE(geoZoneIsLastRthWaypoint());
+    fpVector3_t *emptyWp = geozoneGetCurrentRthAvoidWaypoint();
+    ASSERT_NE(nullptr, emptyWp);
+    (void)emptyWp->x;
 }
 
 } // namespace
