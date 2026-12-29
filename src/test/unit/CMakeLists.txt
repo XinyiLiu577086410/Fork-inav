@@ -133,6 +133,12 @@ set_property(SOURCE fc_msp_dronecan_unittest.cc PROPERTY depends
     "fc/fc_msp_dronecan.c" "common/streambuf.c")
 set_property(SOURCE fc_msp_dronecan_unittest.cc PROPERTY definitions USE_DRONECAN)
 
+set_property(SOURCE fc_msp_armed_setters_unittest.cc PROPERTY depends
+    "fc/fc_msp.c" "common/streambuf.c" "common/maths.c" "common/bitarray.c" "common/string_light.c")
+set_property(SOURCE fc_msp_armed_setters_unittest.cc PROPERTY definitions
+    USE_FLASHFS USE_SERIALRX_CRSF USE_SERIALRX_SRXL2
+    FC_VERSION_MAJOR=10 FC_VERSION_MINOR=0 FC_VERSION_PATCH_LEVEL=0)
+
 # DroneCAN DNA server tests
 set_property(SOURCE dronecan_dna_server_unittest.cc PROPERTY depends
     "drivers/dronecan/dronecan_dna_server.c"
