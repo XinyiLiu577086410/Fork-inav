@@ -432,7 +432,8 @@ void failsafeUpdateState(void)
                     } else
 #endif
                     if (!receivingRxDataAndNotFailsafeMode) {
-                        if ((failsafeConfig()->failsafe_throttle_low_delay && (millis() > failsafeState.throttleLowPeriod)) || STATE(NAV_MOTOR_STOP_OR_IDLE)) {
+                        const bool waitingForLaunch = FLIGHT_MODE(NAV_LAUNCH_MODE) && (fixedWingLaunchStatus() < FW_LAUNCH_DETECTED);
+                        if ((failsafeConfig()->failsafe_throttle_low_delay && (millis() > failsafeState.throttleLowPeriod)) || (STATE(NAV_MOTOR_STOP_OR_IDLE) && waitingForLaunch)) {
                             // JustDisarm: throttle was LOW for at least 'failsafe_throttle_low_delay' seconds or waiting for launch
                             // Don't disarm at all if `failsafe_throttle_low_delay` is set to zero
                             failsafeSetActiveProcedure(FAILSAFE_PROCEDURE_DROP_IT);
@@ -571,6 +572,7 @@ void failsafeUpdateState(void)
                             abortForcedEmergLanding();
                             failsafeSetActiveProcedure(FAILSAFE_PROCEDURE_DROP_IT);
                             failsafeActivate(FAILSAFE_LANDED);
+                            failsafeState.receivingRxDataPeriodPreset = PERIOD_OF_3_SECONDS; // require 3 seconds of valid rxData
                             reprocessState = true;
                             break;
                     }
