@@ -221,8 +221,11 @@ static serialPort_t *mspFindPassthroughSerialPort(void)
 
 static void mspSerialPassthroughFn(serialPort_t *serialPort)
 {
+    if (!serialPort) {
+        return;
+    }
     serialPort_t *passthroughPort = mspFindPassthroughSerialPort();
-    if (passthroughPort && serialPort) {
+    if (passthroughPort) {
         // The port the request came in on goes first, as it does in the CLI. Both of the
         // things serialPassthrough() does for whoever opened the session are done for its
         // first port only: the +++ that ends the session is looked for there, and a USB

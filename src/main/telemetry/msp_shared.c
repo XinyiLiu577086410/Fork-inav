@@ -13,6 +13,7 @@
 #include "fc/fc_msp.h"
 
 #include "msp/msp.h"
+#include "msp/msp_protocol.h"
 
 #include "telemetry/msp_shared.h"
 
@@ -79,12 +80,19 @@ void initSharedMsp(void)
     replyHeaderSent = false; // the reply that was in progress (if any) is discarded, the next one starts with a header
 }
 
+void sendMspErrorResponse(uint8_t error, int16_t cmd);
+
 static bool processMspPacket(void)
 {
     mspPackage.responsePacket->cmd = 0;
     mspPackage.responsePacket->result = 0;
     mspPackage.responsePacket->buf.ptr = mspPackage.responseBuffer;
     mspPackage.responsePacket->buf.end = mspPackage.responseBuffer + sizeof(mspTxBuffer);
+
+    if (mspPackage.requestPacket->cmd == MSP_SET_PASSTHROUGH) {
+        sendMspErrorResponse(TELEMETRY_MSP_ERROR, mspPackage.requestPacket->cmd);
+        return true;
+    }
 
     mspPostProcessFnPtr mspPostProcessFn = NULL;
     const mspResult_e status = mspFcProcessCommand(mspPackage.requestPacket, mspPackage.responsePacket, &mspPostProcessFn);
@@ -163,8 +171,8 @@ bool handleMspFrame(uint8_t *const frameStart, const int payloadLength)
                 return false;   // prevent analyzing garbage data
             }
             requestPacket->flags = frameStart[MSP_INDEX_FLAG_V2];
-            requestPacket->cmd = *(uint16_t *) &frameStart[MSP_INDEX_ID_LO];
-            mspPayloadSize = *(uint16_t *) &frameStart[MSP_INDEX_SIZE_V2_LO];
+            requestPacket->cmd = frameStart[MSP_INDEX_ID_LO] | ((uint16_t)frameStart[MSP_INDEX_ID_HI] << 8);
+            mspPayloadSize = frameStart[MSP_INDEX_SIZE_V2_LO] | ((uint16_t)frameStart[MSP_INDEX_SIZE_V2_HI] << 8);
             sbufInit(&mspPackage.requestFrame, frameStart + MSP_INDEX_PAYLOAD_V2, frameStart + payloadLength);
         }
 
@@ -191,14 +199,14 @@ bool handleMspFrame(uint8_t *const frameStart, const int payloadLength)
         sbufInit(&mspPackage.requestFrame, frameStart + 1, frameStart + payloadLength);
     }
 
-    const uint8_t payloadExpecting = sbufBytesRemaining(&requestPacket->buf);
-    const uint8_t payloadIncoming = sbufBytesRemaining(&mspPackage.requestFrame);
-    uint8_t payload[payloadIncoming];
+    const size_t payloadExpecting = sbufBytesRemaining(&requestPacket->buf);
+    const size_t payloadIncoming = sbufBytesRemaining(&mspPackage.requestFrame);
 
     if (payloadExpecting > payloadIncoming) {
-        sbufReadData(&mspPackage.requestFrame, payload, payloadIncoming);
-        sbufAdvance(&mspPackage.requestFrame, payloadIncoming);
-        sbufWriteData(&requestPacket->buf, payload, payloadIncoming);
+        if (payloadIncoming > 0) {
+            sbufWriteData(&requestPacket->buf, sbufConstPtr(&mspPackage.requestFrame), payloadIncoming);
+            sbufAdvance(&mspPackage.requestFrame, payloadIncoming);
+        }
         lastSeq = seqNumber;
 
         return false;
@@ -206,9 +214,10 @@ bool handleMspFrame(uint8_t *const frameStart, const int payloadLength)
 
     mspStarted = 0;
 
-    sbufReadData(&mspPackage.requestFrame, payload, payloadExpecting);
-    sbufAdvance(&mspPackage.requestFrame, payloadExpecting);
-    sbufWriteData(&requestPacket->buf, payload, payloadExpecting);
+    if (payloadExpecting > 0) {
+        sbufWriteData(&requestPacket->buf, sbufConstPtr(&mspPackage.requestFrame), payloadExpecting);
+        sbufAdvance(&mspPackage.requestFrame, payloadExpecting);
+    }
     sbufSwitchToReader(&requestPacket->buf, mspPackage.requestBuffer);
     return processMspPacket();
 }
@@ -216,6 +225,10 @@ bool handleMspFrame(uint8_t *const frameStart, const int payloadLength)
 bool sendMspReply(uint8_t payloadSize, mspResponseFnPtr responseFn)
 {
     static uint8_t seq = 0;
+
+    if (payloadSize == 0) {
+        return false;
+    }
 
     uint8_t payloadOut[payloadSize];
     sbuf_t payload;
@@ -248,22 +261,22 @@ bool sendMspReply(uint8_t payloadSize, mspResponseFnPtr responseFn)
 
     const uint16_t bufferBytesRemaining = sbufBytesRemaining(txBuf);
     const uint8_t payloadBytesRemaining = sbufBytesRemaining(payloadBuf);
-    uint8_t frame[payloadBytesRemaining];
 
     if (bufferBytesRemaining >= payloadBytesRemaining) {
-
-        sbufReadData(txBuf, frame, payloadBytesRemaining);
-        sbufAdvance(txBuf, payloadBytesRemaining);
-        sbufWriteData(payloadBuf, frame, payloadBytesRemaining);
+        if (payloadBytesRemaining > 0) {
+            sbufWriteData(payloadBuf, sbufConstPtr(txBuf), payloadBytesRemaining);
+            sbufAdvance(txBuf, payloadBytesRemaining);
+        }
         responseFn(payloadOut, payloadSize);
 
         return true;
     }
 
     // last/only chunk
-    sbufReadData(txBuf, frame, bufferBytesRemaining);
-    sbufAdvance(txBuf, bufferBytesRemaining);
-    sbufWriteData(payloadBuf, frame, bufferBytesRemaining);
+    if (bufferBytesRemaining > 0) {
+        sbufWriteData(payloadBuf, sbufConstPtr(txBuf), bufferBytesRemaining);
+        sbufAdvance(txBuf, bufferBytesRemaining);
+    }
     sbufSwitchToReader(txBuf, mspPackage.responseBuffer);
 
     responseFn(payloadOut, payloadBuf->ptr - payloadOut);

@@ -439,6 +439,9 @@ static void WriteByteCrc(uint8_t b)
 
 void esc4wayProcess(serialPort_t *mspPort)
 {
+    if (!mspPort) {
+        return;
+    }
 
     uint8_t ParamBuf[256];
     uint8_t ESC;
