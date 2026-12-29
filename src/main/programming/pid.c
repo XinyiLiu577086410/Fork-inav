@@ -110,7 +110,7 @@ void programmingPidInit(void)
 }
 
 int32_t programmingPidGetOutput(uint8_t i) {
-    return programmingPidState[constrain(i, 0, MAX_PROGRAMMING_PID_COUNT)].output;
+    return programmingPidState[constrain(i, 0, MAX_PROGRAMMING_PID_COUNT - 1)].output;
 }
 
 void programmingPidReset(void)
