@@ -429,11 +429,6 @@ void failsafeUpdateState(void)
                         failsafeState.throttleLowPeriod = millis() + failsafeConfig()->failsafe_throttle_low_delay * MILLIS_PER_TENTH_SECOND;
                     }
 
-#ifdef USE_GPS_FIX_ESTIMATION
-                    if (checkGPSFixFailsafe(!(receivingRxDataAndNotFailsafeMode && sticksAreMoving))) {
-                        reprocessState = true;
-                    } else
-#endif
                     if (!receivingRxDataAndNotFailsafeMode) {
                         if ((failsafeConfig()->failsafe_throttle_low_delay && (millis() > failsafeState.throttleLowPeriod)) || STATE(NAV_MOTOR_STOP_OR_IDLE)) {
                             // JustDisarm: throttle was LOW for at least 'failsafe_throttle_low_delay' seconds or waiting for launch
@@ -447,6 +442,11 @@ void failsafeUpdateState(void)
                         }
                         reprocessState = true;
                     }
+#ifdef USE_GPS_FIX_ESTIMATION
+                    else if (checkGPSFixFailsafe(!(receivingRxDataAndNotFailsafeMode && sticksAreMoving))) {
+                        reprocessState = true;
+                    }
+#endif
                 } else {
                     // When NOT armed, show rxLinkState of failsafe switch in GUI (failsafe mode)
                     if (!receivingRxDataAndNotFailsafeMode) {

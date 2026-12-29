@@ -231,11 +231,13 @@ protected:
         failsafeInit();
         // Force any active failsafe from a previous test back to IDLE if needed
         if (failsafeIsActive()) {
+            fakeMillis = 100000;
             failsafeOnRxResume();
             failsafeConfigMutable()->failsafe_stick_motion_threshold = 0;
             failsafeStartMonitoring();
             DISABLE_ARMING_FLAG(ARMED);
             failsafeUpdateState();
+            fakeMillis = 1000;
             failsafeConfigMutable()->failsafe_stick_motion_threshold = 50;
         }
         failsafeReset();
@@ -508,4 +510,71 @@ TEST_F(FailsafeGpsFixEstimationTest, PilotAbortAtMillisZeroDoesNotLoopOrImmediat
     failsafeUpdateState();
     EXPECT_EQ(FAILSAFE_RETURN_TO_HOME, failsafePhase());
     EXPECT_EQ(2, activateForcedRthCalls);
+}
+
+TEST_F(FailsafeGpsFixEstimationTest, BoxFailsafeDropItNotPreemptedByExpiredGpsFixEstimation)
+{
+    failsafeConfigMutable()->failsafe_procedure = FAILSAFE_PROCEDURE_DROP_IT;
+    failsafeConfigMutable()->failsafe_mission_delay = 0;
+
+    ENABLE_ARMING_FLAG(ARMED);
+    ENABLE_STATE(GPS_ESTIMATED_FIX);
+    ENABLE_FLIGHT_MODE(NAV_WP_MODE);
+    setRcLinkHealthy();
+    setSticksMoving();
+
+    // Start GPS fix estimation failsafe delay timer while pilot moves sticks
+    fakeMillis = 1000;
+    failsafeUpdateState();
+    EXPECT_EQ(FAILSAFE_IDLE, failsafePhase());
+
+    // Timer expires (> 7s), still in FAILSAFE_IDLE because pilot has healthy RC and moving sticks
+    fakeMillis = 8500;
+    failsafeUpdateState();
+    EXPECT_EQ(FAILSAFE_IDLE, failsafePhase());
+    EXPECT_EQ(0, activateForcedRthCalls);
+
+    // Pilot explicitly triggers BOXFAILSAFE: must execute configured DROP_IT, not hijack into RTH
+    fakeBoxFailsafeActive = true;
+    failsafeUpdateState();
+    EXPECT_EQ(0, activateForcedRthCalls);
+    EXPECT_FALSE(posControl.flags.forcedRTHActivated);
+    EXPECT_EQ(1, disarmCalls);
+    EXPECT_FALSE(ARMING_FLAG(ARMED));
+    EXPECT_EQ(FAILSAFE_RX_LOSS_MONITORING, failsafePhase());
+}
+
+TEST_F(FailsafeGpsFixEstimationTest, RxLossAutoLandingNotPreemptedByExpiredGpsFixEstimation)
+{
+    failsafeConfigMutable()->failsafe_procedure = FAILSAFE_PROCEDURE_AUTO_LANDING;
+    failsafeConfigMutable()->failsafe_mission_delay = 0;
+
+    ENABLE_ARMING_FLAG(ARMED);
+    ENABLE_STATE(GPS_ESTIMATED_FIX);
+    ENABLE_FLIGHT_MODE(NAV_WP_MODE);
+    fakeMillis = 1000;
+    setRcLinkHealthy();
+    setSticksMoving();
+
+    // Start GPS fix estimation failsafe delay timer while pilot moves sticks
+    failsafeUpdateState();
+    EXPECT_EQ(FAILSAFE_IDLE, failsafePhase());
+
+    // Timer expires (> 7s), still in FAILSAFE_IDLE while RC is healthy and sticks move
+    fakeMillis = 8500;
+    failsafeUpdateState();
+    EXPECT_EQ(FAILSAFE_IDLE, failsafePhase());
+    EXPECT_EQ(0, activateForcedRthCalls);
+    EXPECT_EQ(0, activateForcedEmergLandingCalls);
+
+    // True RX link loss: must execute configured AUTO_LANDING, not hijack into RTH
+    failsafeOnValidDataFailed();
+    ASSERT_FALSE(failsafeIsReceivingRxData());
+    failsafeUpdateState();
+    EXPECT_EQ(FAILSAFE_LANDING, failsafePhase());
+    EXPECT_TRUE(failsafeIsActive());
+    EXPECT_EQ(1, activateForcedEmergLandingCalls);
+    EXPECT_TRUE(posControl.flags.forcedEmergLandingActivated);
+    EXPECT_EQ(0, activateForcedRthCalls);
+    EXPECT_FALSE(posControl.flags.forcedRTHActivated);
 }
