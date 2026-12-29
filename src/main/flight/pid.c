@@ -437,7 +437,9 @@ bool pidInitFilters(void)
             pt1FilterSetCutoff(&pidState[axis].angleFilterState, pidBank()->pid[PID_LEVEL].I);
         }
 
+#ifdef USE_D_BOOST
         pt1FilterSetCutoff(&pidState[axis].dBoostLpf, D_BOOST_LPF_HZ);
+#endif
     }
 
     pt1FilterSetCutoff(&headingHoldRateFilter, HEADING_HOLD_ERROR_LPF_FREQ);
