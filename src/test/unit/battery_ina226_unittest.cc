@@ -187,6 +187,10 @@ extern "C" {
     {
     }
 
+    void powerLimiterInit(void)
+    {
+    }
+
     uint16_t fakeBattSensorGetVBat(void)
     {
         return 0;

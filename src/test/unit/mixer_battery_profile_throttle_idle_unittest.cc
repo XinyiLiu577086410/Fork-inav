@@ -125,6 +125,15 @@ extern "C" {
     float getFlightTime(void) { return 0.0f; }
     uint32_t getFlyingEnergy(void) { return 0; }
     uint32_t getTotalTravelDistance(void) { return 0; }
+
+    static int powerLimiterInitCalls = 0;
+    static const batteryProfile_t *lastPowerLimiterInitProfile = nullptr;
+
+    void powerLimiterInit(void)
+    {
+        powerLimiterInitCalls++;
+        lastPowerLimiterInitProfile = currentBatteryProfile;
+    }
 }
 
 namespace {
@@ -172,6 +181,8 @@ protected:
         currentBatteryProfile = batteryProfiles(0);
         mixerInit();
         activateControlConfig();
+        powerLimiterInitCalls = 0;
+        lastPowerLimiterInitProfile = nullptr;
     }
 };
 
@@ -245,6 +256,19 @@ TEST_F(BatteryProfileThrottleIdleTest, SwitchingBatteryProfileRefreshesThrottleC
     setBatteryProfile(0);
     EXPECT_EQ(1150, rcLookupThrottle(0));
     EXPECT_EQ(1575, rcLookupThrottleMid());
+}
+
+TEST_F(BatteryProfileThrottleIdleTest, SwitchingBatteryProfileRefreshesPowerLimiter)
+{
+    ASSERT_EQ(0, powerLimiterInitCalls);
+
+    setBatteryProfile(1);
+    EXPECT_EQ(1, powerLimiterInitCalls);
+    EXPECT_EQ(batteryProfiles(1), lastPowerLimiterInitProfile);
+
+    setBatteryProfile(0);
+    EXPECT_EQ(2, powerLimiterInitCalls);
+    EXPECT_EQ(batteryProfiles(0), lastPowerLimiterInitProfile);
 }
 
 } // namespace

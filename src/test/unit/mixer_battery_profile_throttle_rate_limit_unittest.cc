@@ -125,6 +125,10 @@ extern "C" {
     {
     }
 
+    void powerLimiterInit(void)
+    {
+    }
+
     timeMs_t millis(void) { return 0; }
     timeUs_t micros(void) { return 0; }
     void delay(timeMs_t ms) { (void)ms; }

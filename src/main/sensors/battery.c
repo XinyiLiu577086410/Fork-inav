@@ -47,6 +47,7 @@
 
 #include "flight/imu.h"
 #include "flight/mixer.h"
+#include "flight/power_limits.h"
 
 #include "navigation/navigation.h"
 #include "navigation/navigation_private.h"
@@ -314,6 +315,9 @@ void setBatteryProfile(uint8_t profileIndex)
     mixerUpdateThrottleRateLimit();
     mixerUpdateThrottleIdle();
     activateControlConfig();
+#ifdef USE_POWER_LIMITS
+    powerLimiterInit();
+#endif
 }
 
 void activateBatteryProfile(void)
