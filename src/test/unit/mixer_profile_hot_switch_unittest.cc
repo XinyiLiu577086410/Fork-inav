@@ -213,14 +213,38 @@ TEST_F(MixerProfileHotSwitchTest, SucceedsInAltHoldInProgressNavState)
     EXPECT_EQ(navigationUsePidsCalls, 1);
 }
 
+TEST_F(MixerProfileHotSwitchTest, SucceedsInFwToMcProtectionNavStates)
+{
+    const navigationFSMState_t allowedProtectionStates[] = {
+        NAV_STATE_POSHOLD_3D_IN_PROGRESS,
+        NAV_STATE_CRUISE_IN_PROGRESS,
+        NAV_STATE_COURSE_HOLD_IN_PROGRESS,
+    };
+
+    for (navigationFSMState_t navState : allowedProtectionStates) {
+        // Reset back to profile 0 via IDLE before each state check
+        posControl.navState = NAV_STATE_IDLE;
+        if (currentMixerProfileIndex != 0) {
+            ASSERT_TRUE(outputProfileHotSwitch(0));
+        }
+        mixerInitCalls = 0;
+        navigationUsePidsCalls = 0;
+
+        posControl.navState = navState;
+        EXPECT_TRUE(outputProfileHotSwitch(1)) << "Expected hot-switch allowed for navState=" << navState;
+        EXPECT_EQ(currentMixerProfileIndex, 1);
+        EXPECT_EQ(mixerInitCalls, 1);
+        EXPECT_EQ(navigationUsePidsCalls, 1);
+    }
+}
+
 TEST_F(MixerProfileHotSwitchTest, RejectsDisallowedNavStates)
 {
     const navigationFSMState_t disallowedStates[] = {
         NAV_STATE_WAYPOINT_IN_PROGRESS,
-        NAV_STATE_POSHOLD_3D_IN_PROGRESS,
         NAV_STATE_RTH_HEAD_HOME,
-        NAV_STATE_COURSE_HOLD_IN_PROGRESS,
-        NAV_STATE_CRUISE_IN_PROGRESS,
+        NAV_STATE_RTH_LANDING,
+        NAV_STATE_EMERGENCY_LANDING_IN_PROGRESS,
     };
 
     for (navigationFSMState_t navState : disallowedStates) {
@@ -229,6 +253,41 @@ TEST_F(MixerProfileHotSwitchTest, RejectsDisallowedNavStates)
         EXPECT_EQ(currentMixerProfileIndex, 0);
         EXPECT_EQ(mixerInitCalls, 0);
         EXPECT_EQ(navigationUsePidsCalls, 0);
+    }
+}
+
+TEST_F(MixerProfileHotSwitchTest, AutoTransitionFwToMcProtectionCompletesInPosholdCruiseCourseHold)
+{
+    const navigationFSMState_t protectionStates[] = {
+        NAV_STATE_POSHOLD_3D_IN_PROGRESS,
+        NAV_STATE_CRUISE_IN_PROGRESS,
+        NAV_STATE_COURSE_HOLD_IN_PROGRESS,
+    };
+
+    for (navigationFSMState_t navState : protectionStates) {
+        // Start armed in FW profile (index 1)
+        memset(&mixerProfileAT, 0, sizeof(mixerProfileAT));
+        posControl.navState = NAV_STATE_IDLE;
+        if (currentMixerProfileIndex != 1) {
+            ASSERT_TRUE(outputProfileHotSwitch(1));
+        }
+        ASSERT_TRUE(STATE(AIRPLANE));
+
+        ENABLE_ARMING_FLAG(ARMED);
+        posControl.navState = navState;
+
+        EXPECT_FALSE(mixerATUpdateState(MIXERAT_REQUEST_FW_TO_MC_PROTECTION)) << "navState=" << navState;
+        EXPECT_EQ(mixerProfileAT.phase, MIXERAT_PHASE_TRANSITIONING) << "navState=" << navState;
+        EXPECT_EQ(currentMixerProfileIndex, 1) << "navState=" << navState;
+
+        // Advance past the 100 ms timed transition so mixerATReadyForHotSwitch() triggers
+        fakeMillis += 500;
+        EXPECT_TRUE(mixerATUpdateState(MIXERAT_REQUEST_FW_TO_MC_PROTECTION)) << "navState=" << navState;
+
+        EXPECT_FALSE(mixerATWasAborted()) << "navState=" << navState;
+        EXPECT_TRUE(mixerProfileAT.hotSwitchDone) << "navState=" << navState;
+        EXPECT_EQ(currentMixerProfileIndex, 0) << "navState=" << navState;
+        EXPECT_TRUE(STATE(MULTIROTOR)) << "navState=" << navState;
     }
 }
 
